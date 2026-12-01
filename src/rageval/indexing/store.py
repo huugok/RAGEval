@@ -68,7 +68,9 @@ class BaseIndexStore:
 
     def upsert_document(self, document: Document, chunks: Sequence[Chunk]) -> None:
         stale = {chunk.id for chunk in self.chunks.values() if chunk.document_id == document.id}
-        self.delete_document(document.id)
+        for chunk_id in stale:
+            self.chunks.pop(chunk_id, None)
+            self.embeddings.pop(chunk_id, None)
         self.documents[document.id] = document
         for chunk in chunks:
             self.chunks[chunk.id] = chunk
@@ -171,6 +173,10 @@ def make_store(
 ) -> DocumentSink:
     if backend == "memory":
         return MemoryIndexStore(provider)
+    if backend == "postgres":
+        from rageval.indexing.postgres import PostgresIndexStore
+
+        return PostgresIndexStore.load(provider, database_url)
     if backend == "json":
         if not path:
             raise ValueError("path is required for the json backend")

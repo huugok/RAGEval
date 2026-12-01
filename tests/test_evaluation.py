@@ -88,6 +88,7 @@ def test_runner_produces_reproducible_report(tmp_path: Path) -> None:
         "answer_relevance",
         "citation_correctness",
         "abstention_accuracy",
+        "answerable_recall_at_k",
         "latency_p95_ms",
         "cost_per_query_usd",
     }

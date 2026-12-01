@@ -91,9 +91,13 @@ estimated cost. Results are versioned as JSON so regressions are visible.
 
 ## Known limitations / next steps
 
-- Postgres + pgvector adapter is described in ADR-0004 and is the production
-  storage evolution path; the local JSON snapshot is the default for development.
+- The Postgres + pgvector adapter is implemented (ADR-0004), but vector
+  similarity is computed in NumPy over vectors loaded from PostgreSQL; moving
+  the search into SQL with an ANN index is the scaling path.
 - The extractive LLM provider is a deterministic baseline, not a generative
   model. Real generation uses the OpenAI-compatible adapter.
 - Semantic quality of the hashing embedding provider is a baseline; replace it
   with a trained embedding model for production quality.
+- Chunking parameters are not yet part of the index manifest (ADR-0006).
+- The HTTP API has no built-in authentication; it must be protected at the
+  gateway in any shared deployment.

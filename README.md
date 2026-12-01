@@ -26,7 +26,17 @@ uv run pytest
 uv run rageval ingest ./datasets/golden/documents
 uv run rageval query "¿Qué cubre la póliza?" --json
 uv run rageval evaluate --dataset datasets/golden/queries.jsonl
+uv run rageval benchmark --output reports/benchmark.json
 uv run uvicorn rageval.api.app:app --reload
+```
+
+For a durable backend with PostgreSQL + pgvector:
+
+```bash
+uv sync --extra postgres
+export RAG_STORAGE_BACKEND=postgres
+export RAG_DATABASE_URL='postgresql://user:pass@host:5432/db'
+uv run rageval ingest datasets/golden/documents
 ```
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the architecture,

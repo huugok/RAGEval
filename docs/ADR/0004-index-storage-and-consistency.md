@@ -18,9 +18,10 @@ embeds a manifest: provider name, model, dimension, document content hashes and
 schema version. On open, the store validates the manifest against the active
 configuration and refuses to serve mismatched indexes.
 
-A `PostgresIndexStore` implementing the same contract using `pgvector` is the
-production path; SQL schema lives in `deploy/schema.sql`. Both backends share
-the same domain models and pipeline code.
+`PostgresIndexStore` implements the same contract using `pgvector`; the SQL
+schema lives in `deploy/schema.sql` and is created on first load. Both backends
+share the same domain models and pipeline code. Documents and chunks are written
+transactionally; embeddings and the manifest are persisted by `save()`.
 
 ## Consequences
 

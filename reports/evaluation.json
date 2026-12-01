@@ -1,0 +1,561 @@
+{
+  "dataset": "golden",
+  "dataset_version": "1.0",
+  "generated_at": "2026-12-01T14:15:28.294145+00:00",
+  "config": {
+    "env": "local",
+    "storage_backend": "memory",
+    "embedding_provider": "hashing",
+    "embedding_model": "local-hashing-v1",
+    "embedding_dim": 384,
+    "retrieval_mode": "hybrid",
+    "top_k": 10,
+    "candidate_k": 30,
+    "reranker_provider": "lexical",
+    "llm_provider": "extractive"
+  },
+  "k": 10,
+  "retrieval_mode": "hybrid",
+  "aggregates": {
+    "recall_at_k": 0.8,
+    "precision_at_k": 0.14,
+    "mrr": 0.6888888888888889,
+    "ndcg_at_k": 0.7146459999157062,
+    "faithfulness": 0.8,
+    "answer_relevance": 0.8,
+    "citation_correctness": 0.7666666666666667,
+    "abstention_accuracy": 1.0,
+    "answerable_recall_at_k": 1.0,
+    "answerable_precision_at_k": 0.17500000000000002,
+    "answerable_ndcg_at_k": 0.8933074998946328,
+    "latency_mean_ms": 1.3409048666138308,
+    "latency_p95_ms": 1.5654055998766123,
+    "cost_per_query_usd": 0.0,
+    "cost_total_usd": 0.0
+  },
+  "cases": [
+    {
+      "case_id": "q01",
+      "query": "¿Qué daños cubre la póliza?",
+      "answerable": true,
+      "retrieved_chunk_ids": [
+        "e567df634c7f00a5fc3a",
+        "f7b7c09d18889c63559c",
+        "4b11bcb3c119cbefa3a5",
+        "880c62805b20f2f45d65",
+        "25a03faaff5e2d06a7b4",
+        "381b1b113994802b8ec0",
+        "2cba3746022e8abd96a2",
+        "51307d2e2e6229359878",
+        "f3a8fc43bb130144b498",
+        "c99298086b0b7dbb68ba"
+      ],
+      "relevant_chunk_ids": [
+        "880c62805b20f2f45d65",
+        "e567df634c7f00a5fc3a",
+        "f7b7c09d18889c63559c"
+      ],
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.3,
+      "mrr": 1.0,
+      "ndcg_at_k": 0.9674679834891693,
+      "faithfulness": 1.0,
+      "answer_relevance": 1.0,
+      "citation_correctness": 1.0,
+      "abstained": false,
+      "abstention_correct": true,
+      "latency_ms": 1.539904999845021,
+      "cost_usd": 0.0,
+      "answer_text": "La póliza cubre daños por agua hasta 1000 EUR[e567df634c7f00a5fc3a]. No cubre daños causados por negligencia[e567df634c7f00a5fc3a]. También cubre incendio hasta 50000 EUR[e567df634c7f00a5fc3a]. Tampoco cubre desgaste normal[e567df634c7f00a5fc3a].",
+      "answer_citations": [
+        "e567df634c7f00a5fc3a"
+      ]
+    },
+    {
+      "case_id": "q02",
+      "query": "¿Cuál es el límite para daños por agua?",
+      "answerable": true,
+      "retrieved_chunk_ids": [
+        "7df311619fb035f190c1",
+        "880c62805b20f2f45d65",
+        "f7b7c09d18889c63559c",
+        "e567df634c7f00a5fc3a",
+        "1526ae393767f72a9ed4",
+        "2cba3746022e8abd96a2",
+        "25a03faaff5e2d06a7b4",
+        "c99298086b0b7dbb68ba",
+        "c11926966de970c8cf0f",
+        "381b1b113994802b8ec0"
+      ],
+      "relevant_chunk_ids": [
+        "e567df634c7f00a5fc3a",
+        "f7b7c09d18889c63559c"
+      ],
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.2,
+      "mrr": 0.3333333333333333,
+      "ndcg_at_k": 0.5706417189553201,
+      "faithfulness": 1.0,
+      "answer_relevance": 1.0,
+      "citation_correctness": 0.5,
+      "abstained": false,
+      "abstention_correct": true,
+      "latency_ms": 1.420169999846621,
+      "cost_usd": 0.0,
+      "answer_text": "La póliza cubre daños por agua hasta 1000 EUR[f7b7c09d18889c63559c]. El límite total anual es 60000 EUR[880c62805b20f2f45d65]. No cubre daños causados por negligencia[880c62805b20f2f45d65].",
+      "answer_citations": [
+        "880c62805b20f2f45d65",
+        "f7b7c09d18889c63559c"
+      ]
+    },
+    {
+      "case_id": "q03",
+      "query": "¿La póliza cubre daños por negligencia?",
+      "answerable": true,
+      "retrieved_chunk_ids": [
+        "e567df634c7f00a5fc3a",
+        "f7b7c09d18889c63559c",
+        "880c62805b20f2f45d65",
+        "4b11bcb3c119cbefa3a5",
+        "381b1b113994802b8ec0",
+        "25a03faaff5e2d06a7b4",
+        "7df311619fb035f190c1",
+        "2cba3746022e8abd96a2",
+        "1526ae393767f72a9ed4",
+        "71c6c712d59fb7def395"
+      ],
+      "relevant_chunk_ids": [
+        "880c62805b20f2f45d65",
+        "e567df634c7f00a5fc3a"
+      ],
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.2,
+      "mrr": 1.0,
+      "ndcg_at_k": 0.9197207891481876,
+      "faithfulness": 1.0,
+      "answer_relevance": 1.0,
+      "citation_correctness": 1.0,
+      "abstained": false,
+      "abstention_correct": true,
+      "latency_ms": 1.1137689998577116,
+      "cost_usd": 0.0,
+      "answer_text": "La póliza cubre daños por agua hasta 1000 EUR[e567df634c7f00a5fc3a]. No cubre daños causados por negligencia[e567df634c7f00a5fc3a]. También cubre incendio hasta 50000 EUR[e567df634c7f00a5fc3a]. Tampoco cubre desgaste normal[e567df634c7f00a5fc3a].",
+      "answer_citations": [
+        "e567df634c7f00a5fc3a"
+      ]
+    },
+    {
+      "case_id": "q04",
+      "query": "¿Cuánto dura el periodo de prueba?",
+      "answerable": true,
+      "retrieved_chunk_ids": [
+        "2cba3746022e8abd96a2",
+        "25a03faaff5e2d06a7b4",
+        "1526ae393767f72a9ed4",
+        "c99298086b0b7dbb68ba",
+        "7df311619fb035f190c1",
+        "4b11bcb3c119cbefa3a5",
+        "51307d2e2e6229359878",
+        "c11926966de970c8cf0f",
+        "f3a8fc43bb130144b498",
+        "71c6c712d59fb7def395"
+      ],
+      "relevant_chunk_ids": [
+        "25a03faaff5e2d06a7b4",
+        "2cba3746022e8abd96a2"
+      ],
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.2,
+      "mrr": 1.0,
+      "ndcg_at_k": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevance": 1.0,
+      "citation_correctness": 1.0,
+      "abstained": false,
+      "abstention_correct": true,
+      "latency_ms": 1.3646299998981704,
+      "cost_usd": 0.0,
+      "answer_text": "El periodo de prueba dura 3 meses desde la fecha de contratación[2cba3746022e8abd96a2].",
+      "answer_citations": [
+        "2cba3746022e8abd96a2"
+      ]
+    },
+    {
+      "case_id": "q05",
+      "query": "¿Qué incluye la formación inicial?",
+      "answerable": true,
+      "retrieved_chunk_ids": [
+        "25a03faaff5e2d06a7b4",
+        "2cba3746022e8abd96a2",
+        "f7b7c09d18889c63559c",
+        "381b1b113994802b8ec0",
+        "e567df634c7f00a5fc3a",
+        "7f561774e9456e794c80",
+        "c11926966de970c8cf0f",
+        "054957a8cba13dc6582c",
+        "880c62805b20f2f45d65",
+        "c99298086b0b7dbb68ba"
+      ],
+      "relevant_chunk_ids": [
+        "25a03faaff5e2d06a7b4"
+      ],
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.1,
+      "mrr": 1.0,
+      "ndcg_at_k": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevance": 1.0,
+      "citation_correctness": 1.0,
+      "abstained": false,
+      "abstention_correct": true,
+      "latency_ms": 1.3102579998758301,
+      "cost_usd": 0.0,
+      "answer_text": "La formación inicial incluye seguridad y privacidad[25a03faaff5e2d06a7b4].",
+      "answer_citations": [
+        "25a03faaff5e2d06a7b4"
+      ]
+    },
+    {
+      "case_id": "q06",
+      "query": "¿Cuál es el límite de comida por día?",
+      "answerable": true,
+      "retrieved_chunk_ids": [
+        "7df311619fb035f190c1",
+        "1526ae393767f72a9ed4",
+        "2cba3746022e8abd96a2",
+        "c99298086b0b7dbb68ba",
+        "25a03faaff5e2d06a7b4",
+        "880c62805b20f2f45d65",
+        "f7b7c09d18889c63559c",
+        "e567df634c7f00a5fc3a",
+        "381b1b113994802b8ec0",
+        "f3a8fc43bb130144b498"
+      ],
+      "relevant_chunk_ids": [
+        "1526ae393767f72a9ed4",
+        "7df311619fb035f190c1"
+      ],
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.2,
+      "mrr": 1.0,
+      "ndcg_at_k": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevance": 1.0,
+      "citation_correctness": 1.0,
+      "abstained": false,
+      "abstention_correct": true,
+      "latency_ms": 1.4502359999823966,
+      "cost_usd": 0.0,
+      "answer_text": "El límite de comida es 25 EUR por día[7df311619fb035f190c1].",
+      "answer_citations": [
+        "7df311619fb035f190c1"
+      ]
+    },
+    {
+      "case_id": "q07",
+      "query": "¿Se necesita aprobación para los viajes?",
+      "answerable": true,
+      "retrieved_chunk_ids": [
+        "1526ae393767f72a9ed4",
+        "7f561774e9456e794c80",
+        "c11926966de970c8cf0f",
+        "f3a8fc43bb130144b498",
+        "25a03faaff5e2d06a7b4",
+        "381b1b113994802b8ec0",
+        "51307d2e2e6229359878",
+        "7df311619fb035f190c1",
+        "880c62805b20f2f45d65",
+        "71c6c712d59fb7def395"
+      ],
+      "relevant_chunk_ids": [
+        "1526ae393767f72a9ed4"
+      ],
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.1,
+      "mrr": 1.0,
+      "ndcg_at_k": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevance": 1.0,
+      "citation_correctness": 1.0,
+      "abstained": false,
+      "abstention_correct": true,
+      "latency_ms": 1.6249069999503263,
+      "cost_usd": 0.0,
+      "answer_text": "Los viajes requieren aprobación previa del responsable[1526ae393767f72a9ed4].",
+      "answer_citations": [
+        "1526ae393767f72a9ed4"
+      ]
+    },
+    {
+      "case_id": "q08",
+      "query": "¿En cuánto tiempo se notifican los incidentes críticos?",
+      "answerable": true,
+      "retrieved_chunk_ids": [
+        "7f561774e9456e794c80",
+        "c11926966de970c8cf0f",
+        "1526ae393767f72a9ed4",
+        "f3a8fc43bb130144b498",
+        "054957a8cba13dc6582c",
+        "51307d2e2e6229359878",
+        "7df311619fb035f190c1",
+        "880c62805b20f2f45d65",
+        "381b1b113994802b8ec0",
+        "25a03faaff5e2d06a7b4"
+      ],
+      "relevant_chunk_ids": [
+        "7f561774e9456e794c80",
+        "c11926966de970c8cf0f"
+      ],
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.2,
+      "mrr": 1.0,
+      "ndcg_at_k": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevance": 1.0,
+      "citation_correctness": 1.0,
+      "abstained": false,
+      "abstention_correct": true,
+      "latency_ms": 1.3807270001962024,
+      "cost_usd": 0.0,
+      "answer_text": "Los incidentes críticos se notifican en 1 hora[7f561774e9456e794c80]. Los incidentes menores se registran en 24 horas[7f561774e9456e794c80].",
+      "answer_citations": [
+        "7f561774e9456e794c80"
+      ]
+    },
+    {
+      "case_id": "q09",
+      "query": "¿Quién investiga los incidentes?",
+      "answerable": true,
+      "retrieved_chunk_ids": [
+        "054957a8cba13dc6582c",
+        "c11926966de970c8cf0f",
+        "7f561774e9456e794c80",
+        "f3a8fc43bb130144b498",
+        "51307d2e2e6229359878",
+        "1526ae393767f72a9ed4",
+        "381b1b113994802b8ec0",
+        "da3128b11dac076b9a56",
+        "c99298086b0b7dbb68ba",
+        "880c62805b20f2f45d65"
+      ],
+      "relevant_chunk_ids": [
+        "c11926966de970c8cf0f"
+      ],
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.1,
+      "mrr": 0.5,
+      "ndcg_at_k": 0.6309297535714575,
+      "faithfulness": 1.0,
+      "answer_relevance": 1.0,
+      "citation_correctness": 1.0,
+      "abstained": false,
+      "abstention_correct": true,
+      "latency_ms": 1.1153010000271024,
+      "cost_usd": 0.0,
+      "answer_text": "Los incidentes críticos se notifican en 1 hora[c11926966de970c8cf0f]. Los incidentes menores se registran en 24 horas[c11926966de970c8cf0f]. El equipo de seguridad investiga cada incidente[c11926966de970c8cf0f].",
+      "answer_citations": [
+        "c11926966de970c8cf0f"
+      ]
+    },
+    {
+      "case_id": "q10",
+      "query": "¿Cuánto tiempo se conservan los documentos?",
+      "answerable": true,
+      "retrieved_chunk_ids": [
+        "51307d2e2e6229359878",
+        "f3a8fc43bb130144b498",
+        "c11926966de970c8cf0f",
+        "7f561774e9456e794c80",
+        "1526ae393767f72a9ed4",
+        "381b1b113994802b8ec0",
+        "25a03faaff5e2d06a7b4",
+        "880c62805b20f2f45d65",
+        "7df311619fb035f190c1",
+        "2cba3746022e8abd96a2"
+      ],
+      "relevant_chunk_ids": [
+        "51307d2e2e6229359878",
+        "f3a8fc43bb130144b498"
+      ],
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.2,
+      "mrr": 1.0,
+      "ndcg_at_k": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevance": 1.0,
+      "citation_correctness": 1.0,
+      "abstained": false,
+      "abstention_correct": true,
+      "latency_ms": 1.4058239999030775,
+      "cost_usd": 0.0,
+      "answer_text": "Los documentos se conservan 7 años[51307d2e2e6229359878].",
+      "answer_citations": [
+        "51307d2e2e6229359878"
+      ]
+    },
+    {
+      "case_id": "q11",
+      "query": "¿Cuándo se eliminan los logs?",
+      "answerable": true,
+      "retrieved_chunk_ids": [
+        "51307d2e2e6229359878",
+        "f3a8fc43bb130144b498",
+        "7f561774e9456e794c80",
+        "c11926966de970c8cf0f",
+        "1526ae393767f72a9ed4",
+        "381b1b113994802b8ec0",
+        "25a03faaff5e2d06a7b4",
+        "7df311619fb035f190c1",
+        "880c62805b20f2f45d65",
+        "2cba3746022e8abd96a2"
+      ],
+      "relevant_chunk_ids": [
+        "f3a8fc43bb130144b498"
+      ],
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.1,
+      "mrr": 0.5,
+      "ndcg_at_k": 0.6309297535714575,
+      "faithfulness": 1.0,
+      "answer_relevance": 1.0,
+      "citation_correctness": 1.0,
+      "abstained": false,
+      "abstention_correct": true,
+      "latency_ms": 1.370590999840715,
+      "cost_usd": 0.0,
+      "answer_text": "Los logs se eliminan a los 90 días[f3a8fc43bb130144b498]. Pasado ese plazo se eliminan de forma segura[f3a8fc43bb130144b498].",
+      "answer_citations": [
+        "f3a8fc43bb130144b498"
+      ]
+    },
+    {
+      "case_id": "q12",
+      "query": "¿Cuál es el endpoint de búsqueda?",
+      "answerable": true,
+      "retrieved_chunk_ids": [
+        "c99298086b0b7dbb68ba",
+        "381b1b113994802b8ec0",
+        "1526ae393767f72a9ed4",
+        "7df311619fb035f190c1",
+        "2cba3746022e8abd96a2",
+        "51307d2e2e6229359878",
+        "25a03faaff5e2d06a7b4",
+        "4b11bcb3c119cbefa3a5",
+        "880c62805b20f2f45d65",
+        "c11926966de970c8cf0f"
+      ],
+      "relevant_chunk_ids": [
+        "381b1b113994802b8ec0",
+        "c99298086b0b7dbb68ba"
+      ],
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.2,
+      "mrr": 1.0,
+      "ndcg_at_k": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevance": 1.0,
+      "citation_correctness": 1.0,
+      "abstained": false,
+      "abstention_correct": true,
+      "latency_ms": 1.3498839998646872,
+      "cost_usd": 0.0,
+      "answer_text": "El endpoint de búsqueda es /v1/search[c99298086b0b7dbb68ba].",
+      "answer_citations": [
+        "c99298086b0b7dbb68ba"
+      ]
+    },
+    {
+      "case_id": "u01",
+      "query": "¿Cuál es el salario del director?",
+      "answerable": false,
+      "retrieved_chunk_ids": [
+        "1526ae393767f72a9ed4",
+        "7df311619fb035f190c1",
+        "c99298086b0b7dbb68ba",
+        "2cba3746022e8abd96a2",
+        "f3a8fc43bb130144b498",
+        "25a03faaff5e2d06a7b4",
+        "c11926966de970c8cf0f",
+        "880c62805b20f2f45d65",
+        "381b1b113994802b8ec0",
+        "51307d2e2e6229359878"
+      ],
+      "relevant_chunk_ids": [],
+      "recall_at_k": 0.0,
+      "precision_at_k": 0.0,
+      "mrr": 0.0,
+      "ndcg_at_k": 0.0,
+      "faithfulness": 0.0,
+      "answer_relevance": 0.0,
+      "citation_correctness": 0.0,
+      "abstained": true,
+      "abstention_correct": true,
+      "latency_ms": 1.2277119999453134,
+      "cost_usd": 0.0,
+      "answer_text": "No puedo responder con fiabilidad: la evidencia recuperada es insuficiente o no guarda relación con la pregunta.",
+      "answer_citations": []
+    },
+    {
+      "case_id": "u02",
+      "query": "¿Qué marca de coche usa el consejero delegado?",
+      "answerable": false,
+      "retrieved_chunk_ids": [
+        "7df311619fb035f190c1",
+        "2cba3746022e8abd96a2",
+        "381b1b113994802b8ec0",
+        "1526ae393767f72a9ed4",
+        "5757843430e883de77c6",
+        "4b11bcb3c119cbefa3a5",
+        "c99298086b0b7dbb68ba",
+        "25a03faaff5e2d06a7b4",
+        "c11926966de970c8cf0f",
+        "f3a8fc43bb130144b498"
+      ],
+      "relevant_chunk_ids": [],
+      "recall_at_k": 0.0,
+      "precision_at_k": 0.0,
+      "mrr": 0.0,
+      "ndcg_at_k": 0.0,
+      "faithfulness": 0.0,
+      "answer_relevance": 0.0,
+      "citation_correctness": 0.0,
+      "abstained": true,
+      "abstention_correct": true,
+      "latency_ms": 1.1963230001583725,
+      "cost_usd": 0.0,
+      "answer_text": "No puedo responder con fiabilidad: la evidencia recuperada es insuficiente o no guarda relación con la pregunta.",
+      "answer_citations": []
+    },
+    {
+      "case_id": "u03",
+      "query": "¿Cuál es la receta de la paella valenciana?",
+      "answerable": false,
+      "retrieved_chunk_ids": [
+        "25a03faaff5e2d06a7b4",
+        "2cba3746022e8abd96a2",
+        "7df311619fb035f190c1",
+        "f7b7c09d18889c63559c",
+        "381b1b113994802b8ec0",
+        "1526ae393767f72a9ed4",
+        "51307d2e2e6229359878",
+        "e567df634c7f00a5fc3a",
+        "5757843430e883de77c6",
+        "f3a8fc43bb130144b498"
+      ],
+      "relevant_chunk_ids": [],
+      "recall_at_k": 0.0,
+      "precision_at_k": 0.0,
+      "mrr": 0.0,
+      "ndcg_at_k": 0.0,
+      "faithfulness": 0.0,
+      "answer_relevance": 0.0,
+      "citation_correctness": 0.0,
+      "abstained": true,
+      "abstention_correct": true,
+      "latency_ms": 1.2433360000159155,
+      "cost_usd": 0.0,
+      "answer_text": "No puedo responder con fiabilidad: la evidencia recuperada es insuficiente o no guarda relación con la pregunta.",
+      "answer_citations": []
+    }
+  ]
+}

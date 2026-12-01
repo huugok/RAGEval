@@ -131,6 +131,7 @@ class EvaluationRunner:
             )
 
         latencies = [item.latency_ms for item in results]
+        answerable = [item for item in results if item.answerable]
         aggregates = {
             "recall_at_k": mean([item.recall_at_k for item in results]),
             "precision_at_k": mean([item.precision_at_k for item in results]),
@@ -140,6 +141,9 @@ class EvaluationRunner:
             "answer_relevance": mean([item.answer_relevance for item in results]),
             "citation_correctness": mean([item.citation_correctness for item in results]),
             "abstention_accuracy": mean([float(item.abstention_correct) for item in results]),
+            "answerable_recall_at_k": mean([item.recall_at_k for item in answerable]),
+            "answerable_precision_at_k": mean([item.precision_at_k for item in answerable]),
+            "answerable_ndcg_at_k": mean([item.ndcg_at_k for item in answerable]),
             "latency_mean_ms": mean(latencies),
             "latency_p95_ms": percentile(latencies, 0.95),
             "cost_per_query_usd": mean([item.cost_usd for item in results]),

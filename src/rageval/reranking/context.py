@@ -5,6 +5,13 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from rageval.domain import Evidence
+from rageval.indexing.embeddings import tokenize
+
+
+def _similar(a: str, b: str) -> float:
+    first, second = set(tokenize(a)), set(tokenize(b))
+    union = first | second
+    return len(first & second) / len(union) if union else 0.0
 
 
 class ContextSelector:
@@ -26,6 +33,8 @@ class ContextSelector:
                 continue
             excerpt = item.excerpt.strip()
             if not excerpt:
+                continue
+            if any(_similar(excerpt, prior.hit.chunk.text) >= 0.8 for prior in selected):
                 continue
             if used + len(excerpt) > self.max_chars:
                 if not selected:

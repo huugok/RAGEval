@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from rageval.config import RetrievalMode, Settings
-from rageval.domain import Answer, QueryFilters
+from rageval.domain import Answer, Evidence, QueryFilters, SearchHit
 from rageval.generation.grounded import GroundedGenerator
 from rageval.generation.providers import make_llm_provider
 from rageval.indexing import (
@@ -90,14 +90,14 @@ class RAGPipeline:
             self.save()
         return report, stats
 
-    def answer(
+    def answer_with_details(
         self,
         query: str,
         *,
         filters: QueryFilters | None = None,
         top_k: int | None = None,
         mode: RetrievalMode | None = None,
-    ) -> Answer:
+    ) -> tuple[Answer, list[SearchHit], list[Evidence]]:
         start = time.perf_counter()
         hits = self.retrieval.retrieve(query, top_k=top_k, mode=mode, filters=filters)
         evidence = self.reranking.rerank(query, hits)
@@ -111,7 +111,17 @@ class RAGPipeline:
             citations=len(answer.citations),
             latency_ms=round(answer.latency_ms, 2),
         )
-        return answer
+        return answer, hits, evidence
+
+    def answer(
+        self,
+        query: str,
+        *,
+        filters: QueryFilters | None = None,
+        top_k: int | None = None,
+        mode: RetrievalMode | None = None,
+    ) -> Answer:
+        return self.answer_with_details(query, filters=filters, top_k=top_k, mode=mode)[0]
 
     async def aanswer(self, query: str, **kwargs: object) -> Answer:
         return await asyncio.to_thread(self.answer, query, **kwargs)

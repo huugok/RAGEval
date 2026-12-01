@@ -14,7 +14,16 @@ from rageval.logging import get_logger
 logger = get_logger(__name__)
 
 _CITATION = re.compile(r"\[([A-Za-z0-9_-]{6,40})\]")
+_CITATION_ATTACH = re.compile(r"([.!?。])\s+(\[[A-Za-z0-9_-]{6,40}\])")
 _SENTENCE = re.compile(r"(?<=[.!?。])\s+|\n+")
+_STOPWORDS = frozenset(
+    {
+        "el", "la", "los", "las", "de", "del", "por", "que", "es", "un", "una",
+        "unos", "unas", "y", "o", "en", "al", "se", "su", "sus", "a", "lo",
+        "the", "is", "of", "to", "and", "for", "with", "what", "how", "when",
+        "who", "cual", "cuál", "cuanto", "cuánto",
+    }
+)
 _NEGATIONS = frozenset(
     {
         "no",
@@ -48,12 +57,12 @@ _ABSTENTION_TEXT = {
 
 
 def coverage(query: str, texts: Sequence[str]) -> float:
-    terms = set(tokenize(query))
+    terms = set(tokenize(query)) - _STOPWORDS
     if not terms:
         return 0.0
     found: set[str] = set()
     for text in texts:
-        found.update(tokenize(text))
+        found.update(set(tokenize(text)) - _STOPWORDS)
     return len(terms & found) / len(terms)
 
 
@@ -78,8 +87,7 @@ class GroundedGenerator:
         """Return confidence and an optional abstention reason."""
         if not evidence:
             return 0.0, "no_results"
-        texts = [item.excerpt for item in evidence]
-        term_coverage = coverage(query, texts)
+        term_coverage = max(coverage(query, [item.excerpt]) for item in evidence)
         if term_coverage == 0.0:
             return 0.0, "insufficient_evidence"
 
@@ -94,9 +102,13 @@ class GroundedGenerator:
             second_tokens = set(tokenize(second.excerpt))
             union = first_tokens | second_tokens
             similarity = len(first_tokens & second_tokens) / len(union) if union else 0.0
+            both_on_topic = min(
+                coverage(query, [first.excerpt]), coverage(query, [second.excerpt])
+            ) >= 0.8
             if (
                 close
                 and similarity >= 0.3
+                and both_on_topic
                 and _is_negated(first.excerpt) != _is_negated(second.excerpt)
             ):
                 return confidence, "conflicting_evidence"
@@ -162,15 +174,21 @@ class GroundedGenerator:
             )
         )
         valid_ids = {item.hit.chunk.id for item in evidence}
+        generated = _CITATION_ATTACH.sub(r"\2\1", result.text)
         kept_sentences: list[str] = []
         used_markers: set[str] = set()
-        for sentence in _SENTENCE.split(result.text):
+        for sentence in _SENTENCE.split(generated):
             text = sentence.strip()
             if not text:
                 continue
             markers = {marker for marker in _CITATION.findall(text) if marker in valid_ids}
             if not markers:
                 logger.debug("discarding uncited sentence", sentence=text[:120])
+                continue
+            content = _CITATION.sub("", text).strip()
+            if not content:
+                if kept_sentences:
+                    kept_sentences[-1] = f"{kept_sentences[-1]} {text}"
                 continue
             kept_sentences.append(text)
             used_markers.update(markers)

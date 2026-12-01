@@ -1,0 +1,15 @@
+{"id": "q01", "query": "¿Qué daños cubre la póliza?", "relevant_sources": ["policy.md"], "relevant_keywords": ["daños por agua", "incendio"], "expected_facts": ["daños por agua", "incendio"], "answerable": true}
+{"id": "q02", "query": "¿Cuál es el límite para daños por agua?", "relevant_sources": ["policy.md"], "relevant_keywords": ["1000 EUR"], "expected_facts": ["1000 EUR"], "answerable": true}
+{"id": "q03", "query": "¿La póliza cubre daños por negligencia?", "relevant_sources": ["policy.md"], "relevant_keywords": ["negligencia"], "expected_facts": ["negligencia"], "answerable": true}
+{"id": "q04", "query": "¿Cuánto dura el periodo de prueba?", "relevant_sources": ["onboarding.md"], "relevant_keywords": ["3 meses"], "expected_facts": ["3 meses"], "answerable": true}
+{"id": "q05", "query": "¿Qué incluye la formación inicial?", "relevant_sources": ["onboarding.md"], "relevant_keywords": ["seguridad", "privacidad"], "expected_facts": ["seguridad", "privacidad"], "answerable": true}
+{"id": "q06", "query": "¿Cuál es el límite de comida por día?", "relevant_sources": ["expenses.md"], "relevant_keywords": ["25 EUR"], "expected_facts": ["25 EUR"], "answerable": true}
+{"id": "q07", "query": "¿Se necesita aprobación para los viajes?", "relevant_sources": ["expenses.md"], "relevant_keywords": ["aprobación previa"], "expected_facts": ["aprobación previa"], "answerable": true}
+{"id": "q08", "query": "¿En cuánto tiempo se notifican los incidentes críticos?", "relevant_sources": ["incident-response.md"], "relevant_keywords": ["1 hora"], "expected_facts": ["1 hora"], "answerable": true}
+{"id": "q09", "query": "¿Quién investiga los incidentes?", "relevant_sources": ["incident-response.md"], "relevant_keywords": ["equipo de seguridad"], "expected_facts": ["equipo de seguridad"], "answerable": true}
+{"id": "q10", "query": "¿Cuánto tiempo se conservan los documentos?", "relevant_sources": ["data-retention.md"], "relevant_keywords": ["7 años"], "expected_facts": ["7 años"], "answerable": true}
+{"id": "q11", "query": "¿Cuándo se eliminan los logs?", "relevant_sources": ["data-retention.md"], "relevant_keywords": ["90 días"], "expected_facts": ["90 días"], "answerable": true}
+{"id": "q12", "query": "¿Cuál es el endpoint de búsqueda?", "relevant_sources": ["api-guide.md"], "relevant_keywords": ["/v1/search"], "expected_facts": ["/v1/search"], "answerable": true}
+{"id": "u01", "query": "¿Cuál es el salario del director?", "relevant_sources": ["policy.md"], "relevant_keywords": ["salario"], "expected_facts": [], "answerable": false}
+{"id": "u02", "query": "¿Qué marca de coche usa el consejero delegado?", "relevant_sources": ["onboarding.md"], "relevant_keywords": ["coche"], "expected_facts": [], "answerable": false}
+{"id": "u03", "query": "¿Cuál es la receta de la paella valenciana?", "relevant_sources": ["expenses.md"], "relevant_keywords": ["paella"], "expected_facts": [], "answerable": false}

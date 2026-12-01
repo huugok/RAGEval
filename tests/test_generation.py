@@ -67,7 +67,7 @@ def test_grounded_answer_has_traceable_citations() -> None:
 def test_uncited_claims_are_removed() -> None:
     item = evidence("Dato verificado sobre daños.", 0.9)
     provider = FixedProvider(
-        f"Invención sin base. [{item.hit.chunk.id}] Dato verificado sobre daños."
+        f"Invención sin base. Dato verificado sobre daños [{item.hit.chunk.id}]."
     )
     generator = GroundedGenerator({DOC.id: DOC}, provider, Settings())
     answer = generator.generate("daños verificados", [item])

@@ -10,6 +10,15 @@ from rageval.domain import Evidence, SearchHit
 from rageval.indexing.embeddings import tokenize
 from rageval.reranking.base import Reranker
 
+_STOPWORDS = frozenset(
+    {
+        "el", "la", "los", "las", "de", "del", "por", "para", "que", "es",
+        "un", "una", "y", "o", "en", "al", "se", "su", "sus", "a", "lo", "cual",
+        "cuál", "cuanto", "cuánto", "qué", "the", "is", "of", "to", "and", "for",
+        "with", "what", "how", "when", "who",
+    }
+)
+
 
 def _to_evidence(hits: Sequence[SearchHit], scores: Sequence[float]) -> list[Evidence]:
     evidence = [
@@ -25,11 +34,12 @@ class LexicalReranker:
     name = "lexical"
 
     def rerank(self, query: str, hits: Sequence[SearchHit], top_n: int) -> list[Evidence]:
-        query_terms = tokenize(query)
+        query_terms = [term for term in tokenize(query) if term not in _STOPWORDS]
         if not query_terms:
             return [Evidence(hit=hit, rerank_score=0.0) for hit in hits[:top_n]]
         unique_terms = set(query_terms)
         query_phrase = " ".join(query_terms)
+        maximum = max((abs(hit.score) for hit in hits), default=0.0)
         scores: list[float] = []
         for hit in hits:
             text_terms = set(tokenize(hit.chunk.text))
@@ -39,7 +49,10 @@ class LexicalReranker:
             section_bonus = 0.05 * any(
                 query_phrase in " ".join(tokenize(part)) for part in hit.chunk.section_path
             )
-            scores.append(min(1.0, coverage + phrase_bonus + section_bonus))
+            retrieval_bonus = 0.1 * max(0.0, hit.score) / maximum if maximum > 0 else 0.0
+            scores.append(
+                min(1.0, 0.75 * coverage + phrase_bonus + section_bonus + retrieval_bonus)
+            )
         return _to_evidence(hits, scores)[:top_n]
 
 

@@ -11,6 +11,14 @@ from rageval.generation.context import SYSTEM_PROMPT, ContextBuilder
 from rageval.indexing.embeddings import tokenize
 
 _SENTENCE = re.compile(r"(?<=[.!?。])\s+|\n+")
+_STOPWORDS = frozenset(
+    {
+        "el", "la", "los", "las", "de", "del", "por", "que", "es", "un", "una",
+        "unos", "unas", "y", "o", "en", "al", "se", "su", "sus", "a", "lo",
+        "the", "is", "of", "to", "and", "for", "with", "what", "how", "when",
+        "who", "cual", "cuál", "cuanto", "cuánto",
+    }
+)
 
 
 class ExtractiveLLMProvider:
@@ -24,16 +32,25 @@ class ExtractiveLLMProvider:
     name = "extractive"
 
     def generate(self, request: GenerationRequest) -> GenerationResult:
-        query_terms = set(tokenize(request.query))
+        query_terms = set(tokenize(request.query)) - _STOPWORDS
+        if not request.evidence:
+            return GenerationResult(text="")
+        best = max(item.rerank_score for item in request.evidence)
+        candidates = [
+            item for item in request.evidence if item.rerank_score >= best - 0.15
+        ]
         sentences: list[tuple[float, str, str]] = []
-        for item in request.evidence:
+        for item in candidates:
             for sentence in _SENTENCE.split(item.excerpt):
                 text = sentence.strip()
                 if not text:
                     continue
-                terms = set(tokenize(text))
+                terms = set(tokenize(text)) - _STOPWORDS
                 coverage = len(query_terms & terms) / len(query_terms) if query_terms else 0.0
-                score = coverage * (1.0 + 0.1 * item.rerank_score)
+                has_number = any(character.isdigit() for character in text)
+                if coverage <= 0.0 or (len(text) < 25 and not has_number):
+                    continue
+                score = coverage + (0.1 if has_number else 0.0) + 0.05 * item.rerank_score
                 sentences.append((score, text, item.hit.chunk.id))
         sentences.sort(key=lambda entry: (-entry[0], entry[2], entry[1]))
         selected: list[str] = []

@@ -1,6 +1,7 @@
 """Agent-native evaluation platform."""
 
 from rageval.platform.adapters import make_adapter
+from rageval.platform.feedback import build_feedback
 from rageval.platform.models import (
     CaseResult,
     ComparisonResult,
@@ -31,5 +32,6 @@ __all__ = [
     "RecommendedAction",
     "SystemRegistry",
     "SystemSpec",
+    "build_feedback",
     "make_adapter",
 ]

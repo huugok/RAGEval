@@ -13,7 +13,11 @@ class GoldenCase(BaseModel):
     query: str
     relevant_sources: tuple[str, ...] = ()
     relevant_keywords: tuple[str, ...] = ()
+    relevant_chunk_ids: tuple[str, ...] = ()
+    relevant_document_ids: tuple[str, ...] = ()
     expected_facts: tuple[str, ...] = ()
+    expected_answer_contains: tuple[str, ...] = ()
+    intent: str = ""
     answerable: bool = True
     metadata_filters: dict[str, str] = Field(default_factory=dict)
 
@@ -26,8 +30,13 @@ class GoldenCase(BaseModel):
 
     @model_validator(mode="after")
     def has_signal(self) -> GoldenCase:
-        if not self.relevant_sources and not self.relevant_keywords:
-            raise ValueError("case needs relevant_sources or relevant_keywords")
+        if not (
+            self.relevant_sources
+            or self.relevant_keywords
+            or self.relevant_chunk_ids
+            or self.relevant_document_ids
+        ):
+            raise ValueError("case needs a relevance signal")
         return self
 
 

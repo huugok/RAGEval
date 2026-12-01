@@ -1,0 +1,132 @@
+"""Facade used by the CLI and HTTP API to drive the whole platform."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from rageval.logging import get_logger
+from rageval.platform.adapters import make_adapter
+from rageval.platform.comparison import compare
+from rageval.platform.feedback import build_feedback
+from rageval.platform.models import (
+    ComparisonResult,
+    ExperimentConfig,
+    ExperimentResult,
+    FeedbackReport,
+    SystemSpec,
+)
+from rageval.platform.registry import (
+    DatasetRegistry,
+    ExperimentStore,
+    SystemRegistry,
+    default_root,
+)
+from rageval.platform.runner import ExperimentRunner
+
+logger = get_logger(__name__)
+
+MANIFEST: dict[str, Any] = {
+    "name": "ival",
+    "version": "1.0.0",
+    "description": "Agent-native RAG evaluation and benchmarking platform",
+    "schema_version": "1.0",
+    "interfaces": ["cli", "http"],
+    "workflow": [
+        "POST /v1/systems (or `ival systems register`) to register a RAG system",
+        "POST /v1/datasets (or `ival datasets register`) to register a dataset",
+        "POST /v1/experiments to run an evaluation",
+        "GET /v1/experiments/{id}/feedback for actionable findings",
+        "POST /v1/compare to diff two experiment ids",
+    ],
+    "endpoints": [
+        "GET /v1/manifest",
+        "GET /v1/systems",
+        "POST /v1/systems",
+        "GET /v1/systems/{id}/health",
+        "GET /v1/datasets",
+        "POST /v1/datasets",
+        "GET /v1/experiments",
+        "POST /v1/experiments",
+        "GET /v1/experiments/{id}",
+        "GET /v1/experiments/{id}/feedback",
+        "POST /v1/compare",
+    ],
+    "error_codes": [
+        "validation_error",
+        "not_found",
+        "adapter_error",
+        "experiment_error",
+    ],
+    "exit_codes": {"success": 0, "validation": 2, "runtime": 3, "not_found": 4},
+}
+
+
+class IvalPlatform:
+    """Single entry point for agent-driven evaluation workflows."""
+
+    def __init__(self, root: Path | None = None) -> None:
+        self.root = root or default_root()
+        self.systems = SystemRegistry(self.root)
+        self.datasets = DatasetRegistry(self.root)
+        self.store = ExperimentStore(self.root)
+        self.runner = ExperimentRunner(self.systems, self.datasets)
+
+    @staticmethod
+    def manifest() -> dict[str, Any]:
+        return MANIFEST
+
+    def register_system(self, spec: SystemSpec) -> SystemSpec:
+        return self.systems.register(spec)
+
+    def health(self, system_id: str) -> dict[str, Any]:
+        spec = self.systems.get(system_id)
+        adapter = make_adapter(spec)
+        return {"system_id": system_id, **adapter.health().model_dump()}
+
+    def register_dataset(
+        self,
+        path: str | Path,
+        *,
+        dataset_id: str,
+        name: str = "",
+        version: str = "1.0",
+        description: str = "",
+    ) -> dict[str, Any]:
+        spec = self.datasets.register(
+            path, dataset_id=dataset_id, name=name, version=version, description=description
+        )
+        return spec.model_dump(mode="json")
+
+    def run_experiment(
+        self, config: ExperimentConfig
+    ) -> tuple[ExperimentResult, FeedbackReport]:
+        result, trace = self.runner.run(config)
+        feedback = build_feedback(result)
+        self.store.save(result, feedback, trace)
+        logger.info(
+            "experiment saved",
+            experiment_id=result.experiment_id,
+            status=result.status,
+            artifacts=result.artifacts,
+        )
+        return result, feedback
+
+    def get_experiment(self, experiment_id: str) -> ExperimentResult:
+        return self.store.get(experiment_id)
+
+    def get_feedback(self, experiment_id: str) -> FeedbackReport:
+        return self.store.get_feedback(experiment_id)
+
+    def list_experiments(self) -> list[dict[str, Any]]:
+        return self.store.list()
+
+    def compare(self, baseline_id: str, candidate_id: str) -> ComparisonResult:
+        return compare(
+            self.store.get(baseline_id),
+            self.store.get(candidate_id),
+        )
+
+    def diagnose(self, experiment_id: str) -> FeedbackReport:
+        result = self.store.get(experiment_id)
+        return build_feedback(result)

@@ -1,5 +1,26 @@
 # Operations
 
+## Agent-native platform (primary interface)
+
+```bash
+ival manifest                         # capability document for agents
+ival systems register --id ref --name "Reference" --kind local \
+  --config-json '{"source_dir":"datasets/golden/documents"}'
+ival datasets register datasets/agent/workflows.jsonl --id workflows
+ival experiments run --system ref --dataset workflows --top-k 10
+ival feedback <experiment_id>         # findings + recommended actions
+ival compare <baseline> <candidate>   # direction-aware metric diff
+```
+
+Equivalent HTTP endpoints live under `/v1/*`. Every command returns JSON and
+uses exit codes `0/2/3/4` for success/validation/runtime/not-found. Artifacts
+are written to `$RAGEVAL_HOME/runs/<experiment_id>/` (`result.json`,
+`trace.jsonl`, `feedback.json`). `RAGEVAL_HOME` defaults to `./.rageval`.
+
+External systems are registered as `kind: http` with `retrieve_url`,
+`generate_url` and an optional `api_key_env`; credentials are never stored in
+the registry. See `docs/AGENT_INTERFACE.md` for request/response schemas.
+
 ## Reproducible setup
 
 ```bash

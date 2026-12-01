@@ -1,11 +1,24 @@
-# RAGEval
+# RAGEval / Ival
 
-Production-oriented Retrieval-Augmented Generation (RAG) system for Ival.
+Agent-native RAG evaluation and benchmarking platform.
 
-`RAGEval` is a Python library and HTTP service that ingests documents, builds a
-hybrid (lexical + vector) index, retrieves and reranks evidence, and generates
-grounded answers with traceable citations. It is designed to be measurable,
-testable and provider-agnostic.
+`Ival` lets coding agents (Claude Code, Codex, etc.) register a RAG system,
+provide datasets with expected results, run experiments, compare configurations,
+and receive structured, actionable feedback — all through JSON CLI or HTTP,
+with no human intervention. The original RAG implementation remains in the repo
+as the `local` reference adapter.
+
+```bash
+ival manifest
+ival systems register --id ref --name "Reference" --kind local \
+  --config-json '{"source_dir":"datasets/golden/documents"}'
+ival datasets register datasets/golden/queries.jsonl --id golden
+ival experiments run --system ref --dataset golden --top-k 10
+ival feedback <experiment_id>
+```
+
+See [docs/AGENT_INTERFACE.md](docs/AGENT_INTERFACE.md) for the full protocol and
+[docs/PLATFORM_ARCHITECTURE.md](docs/PLATFORM_ARCHITECTURE.md) for the design.
 
 ## Design goals
 

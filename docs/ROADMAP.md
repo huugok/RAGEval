@@ -2,10 +2,12 @@
 
 Each phase ended with working software, tests and an atomic commit.
 
-**Status: complete.** 50 tests pass (49 + 1 Postgres integration test when a
-pgvector DSN is provided), `ruff` and strict `mypy` are clean, a clean
-`uv sync --frozen` works, and the Docker image serves `/health`, `/ingest` and
-`/query` end to end. See `docs/OPERATIONS.md` for measured results.
+**Status: complete (RAG core), then extended into the agent-native Ival
+platform.** 67 tests pass (66 + 1 Postgres integration test when a pgvector DSN
+is provided), `ruff` and strict `mypy` are clean, a clean `uv sync --frozen`
+works, and the Docker image serves `/health`, `/ingest` and `/query` end to end.
+The platform adds typed adapters, registries, experiments, diagnostics, feedback
+and JSON-first CLI/HTTP interfaces; see `docs/PLATFORM_ARCHITECTURE.md`.
 
 | Phase | Scope | Acceptance criteria |
 |---|---|---|

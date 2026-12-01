@@ -1,0 +1,123 @@
+# Agent interface
+
+Ival has two equivalent, machine-first interfaces. Both emit JSON only and
+never ask for confirmation.
+
+## CLI (`ival`)
+
+```bash
+ival manifest
+ival systems register --id my-rag --name "My RAG" --kind http \
+  --config-json '{"retrieve_url":"http://host/retrieve","generate_url":"http://host/generate","api_key_env":"MY_RAG_KEY"}'
+ival systems health my-rag
+ival datasets register datasets/golden/queries.jsonl --id golden
+ival experiments run --system my-rag --dataset golden --top-k 10 --mode hybrid
+ival feedback <experiment_id>
+ival diagnose <experiment_id>
+ival compare <baseline_id> <candidate_id>
+ival experiments get <experiment_id>
+ival experiments list
+```
+
+stdout contains one JSON object per command; errors go to stderr as:
+
+```json
+{"code":"not_found","message":"...","suggestion":"...","status_code":404}
+```
+
+Exit codes: `0` success, `2` validation, `3` runtime, `4` not found.
+
+## HTTP API
+
+`GET /v1/manifest` returns the capability document (endpoints, workflow, error
+codes and exit codes). Example full loop:
+
+```bash
+curl -X POST localhost:8000/v1/systems -H 'Content-Type: application/json' -d '{
+  "id":"local-ref","name":"Reference","kind":"local",
+  "config":{"source_dir":"datasets/golden/documents","storage_backend":"memory"}}'
+
+curl -X POST localhost:8000/v1/datasets -H 'Content-Type: application/json' -d '{
+  "path":"datasets/golden/queries.jsonl","id":"gold"}'
+
+curl -X POST localhost:8000/v1/experiments -H 'Content-Type: application/json' -d '{
+  "system_id":"local-ref","dataset_id":"gold","top_k":10,"mode":"hybrid"}'
+```
+
+Response:
+
+```json
+{
+  "experiment_id": "...",
+  "status": "completed",
+  "metrics": {"recall_at_k": 0.8, "mrr": 0.69, "latency_p95_ms": 1.5},
+  "artifacts": {"result": "...", "trace": "...", "feedback": "..."},
+  "feedback": {"findings": [{"code": "...", "severity": "...", "recommended_actions": []}]}
+}
+```
+
+## Connecting an external RAG system
+
+Register `kind: "http"` with these endpoints:
+
+### `POST retrieve_url`
+
+Request:
+
+```json
+{"query":"...","top_k":10,"filters":{}}
+```
+
+Response:
+
+```json
+{"results":[{"chunk_id":"c1","text":"...","score":0.9,
+             "document_id":"d1","source_uri":"file:///a.md","metadata":{}}]}
+```
+
+### `POST generate_url`
+
+Request:
+
+```json
+{"query":"...","evidence":[{"chunk_id":"c1","text":"...","document_id":"d1","score":0.9}]}
+```
+
+Response:
+
+```json
+{"text":"... [c1]","citations":["c1"],"confidence":0.8,"abstained":false,
+ "usage":{"prompt_tokens":100,"completion_tokens":20,"cost_usd":0.001}}
+```
+
+Credentials are referenced by `api_key_env` (the name of an environment
+variable), never embedded in the registry. The adapter retries transient HTTP
+errors and records failures per case in the experiment trace.
+
+## Dataset format
+
+JSONL, one case per line:
+
+```json
+{"id":"q01","query":"...","relevant_chunk_ids":["c1"],
+ "relevant_document_ids":[],"relevant_sources":[],"relevant_keywords":["1000 EUR"],
+ "expected_facts":["1000 EUR"],"intent":"coverage","answerable":true,
+ "metadata_filters":{}}
+```
+
+At least one relevance signal is required. Explicit `relevant_chunk_ids` give
+the most precise citation scoring; keyword/source signals work when chunk IDs
+are not stable across systems.
+
+## Feedback contract
+
+Findings use stable codes such as `low_recall`, `poor_ranking`,
+`low_faithfulness`, `abstention_mismatch`, `citation_mismatch`, `high_latency`,
+`high_cost`, `weak_intent` and `execution_errors`. Each finding includes:
+
+- `metric_values`: exact numbers that triggered the rule;
+- `case_ids`: affected cases for reproduction;
+- `recommended_actions`: `config_path`, `suggested_value`, `expected_effect`.
+
+An agent can apply a recommendation, re-run the experiment with the same
+dataset id, and call `compare` to verify the change.

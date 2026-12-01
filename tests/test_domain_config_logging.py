@@ -92,7 +92,12 @@ def test_settings_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.hybrid_alpha == 0.8
 
 
-def test_logging_is_json_and_redacts_secrets(capsys: pytest.CaptureFixture[str]) -> None:
+def test_logging_is_json_and_redacts_secrets(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import rageval.logging as logging_module
+
+    monkeypatch.setattr(logging_module, "_configured", False)
     configure_logging(Settings(log_level="INFO", log_json=True))
     bind_request_id("req-123")
     get_logger("test").info("consulta", api_key="super-secreto", query="hola")

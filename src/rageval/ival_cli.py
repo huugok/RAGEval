@@ -13,7 +13,7 @@ from typing import Any
 from rageval.config import Settings, get_settings
 from rageval.logging import configure_logging
 from rageval.platform.errors import NotFoundError, PlatformException
-from rageval.platform.models import ExperimentConfig, SystemSpec
+from rageval.platform.models import ExperimentConfig, ModelsConfig, SystemSpec
 from rageval.platform.service import IvalPlatform
 
 
@@ -63,6 +63,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--reranker", choices=["none", "lexical", "cohere"], default="lexical")
     run.add_argument("--alpha", type=float, default=0.5)
     run.add_argument("--repetitions", type=int, default=1)
+    run.add_argument(
+        "--models-json", default="", help="JSON with llm/embedding/reranker model specs"
+    )
     exp_sub.add_parser("list")
     get = exp_sub.add_parser("get")
     get.add_argument("experiment_id")
@@ -132,6 +135,11 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.group == "experiments":
             if args.action == "run":
+                models = (
+                    ModelsConfig.model_validate(json.loads(args.models_json))
+                    if args.models_json
+                    else ModelsConfig()
+                )
                 config = ExperimentConfig(
                     system_id=args.system,
                     dataset_id=args.dataset,
@@ -140,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
                     reranker=args.reranker,
                     alpha=args.alpha,
                     repetitions=args.repetitions,
+                    models=models,
                 )
                 result, feedback = platform.run_experiment(config)
                 return emit(

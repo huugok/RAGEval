@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from rageval.evaluation.datasets import GoldenDataset
-from rageval.platform.errors import NotFoundError, ValidationError
+from rageval.platform.errors import ExperimentError, NotFoundError, ValidationError
 from rageval.platform.models import (
     DatasetSpec,
     ExperimentResult,
@@ -169,6 +169,15 @@ class ExperimentStore:
     ) -> dict[str, str]:
         directory = self.run_dir(result.experiment_id)
         directory.mkdir(parents=True, exist_ok=True)
+        if (directory / "result.json").exists():
+            existing = self.get(result.experiment_id)
+            if existing.config != result.config:
+                raise ExperimentError(
+                    f"experiment id collision for {result.experiment_id}",
+                    "include model identities and dataset hash in the configuration",
+                )
+            result.artifacts = existing.artifacts
+            return result.artifacts
         files = {
             "result": str(directory / "result.json"),
             "trace": str(directory / "trace.jsonl"),

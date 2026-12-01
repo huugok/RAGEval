@@ -10,7 +10,7 @@ from rageval.config import Settings
 from rageval.domain import Evidence, QueryFilters, SearchHit
 from rageval.generation import RAGPipeline
 from rageval.platform.adapters.base import GeneratedOutput, RetrievedItem
-from rageval.platform.models import ExperimentConfig, HealthStatus, SystemSpec
+from rageval.platform.models import ExperimentConfig, HealthStatus, SystemSpec, digest
 
 
 class LocalSystemAdapter:
@@ -24,15 +24,36 @@ class LocalSystemAdapter:
         self._pipeline: RAGPipeline | None = None
         self._evidence: dict[str, Evidence] = {}
         self._experiment: ExperimentConfig | None = None
+        self.index_name = f"ival-{self.spec.id}"
 
     def _settings(self) -> Settings:
         config = self.config
+        models = self._experiment.models if self._experiment else ExperimentConfig(
+            system_id=self.spec.id, dataset_id="none"
+        ).models
+        embedding_provider = models.embedding.provider
+        if embedding_provider not in {"hashing", "sentence-transformers"} and not (
+            embedding_provider == "openai-compatible" and models.embedding.base_url
+        ):
+            embedding_provider = "hashing"
+        llm_provider = models.llm.provider
+        if llm_provider != "extractive" and not (
+            llm_provider == "openai-compatible" and models.llm.base_url
+        ):
+            llm_provider = "extractive"
+        dimension = int(config.get("embedding_dim", 384))
+        embed_fingerprint = digest(
+            f"{embedding_provider}|{models.embedding.model}|{dimension}"
+        )[:10]
+        self.index_name = f"ival-{self.spec.id}-{embed_fingerprint}"
         return Settings(
             storage_backend=str(config.get("storage_backend", "memory")),
             index_dir=str(config.get("index_dir", "./data/index")),
-            index_name=f"ival-{self.spec.id}",
-            embedding_dim=int(config.get("embedding_dim", 384)),
-            llm_provider=str(config.get("llm_provider", "extractive")),
+            index_name=self.index_name,
+            embedding_dim=dimension,
+            embedding_provider=embedding_provider,  # type: ignore[arg-type]
+            embedding_model=models.embedding.model,
+            llm_provider=llm_provider,  # type: ignore[arg-type]
             log_json=False,
         )
 
@@ -127,6 +148,7 @@ class LocalSystemAdapter:
                 }
             )
             stats = RAGPipeline(settings).store.stats()
+            stats["index_name"] = self.index_name
             return HealthStatus(
                 healthy=True,
                 details={key: str(value) for key, value in stats.items()},

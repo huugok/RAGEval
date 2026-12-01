@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -68,8 +69,56 @@ class DatasetSpec(BaseModel):
     registered_at: str = Field(default_factory=utc_now)
 
 
+class ModelSpec(BaseModel):
+    """A model candidate. Credentials are referenced, never embedded."""
+
+    provider: str
+    model: str
+    base_url: str = ""
+    api_key_env: str = ""
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    input_price_per_1k: float = Field(default=0.0, ge=0.0)
+    output_price_per_1k: float = Field(default=0.0, ge=0.0)
+
+    @field_validator("api_key_env")
+    @classmethod
+    def env_name_only(cls, value: str) -> str:
+        if value and not re.fullmatch(r"[A-Z][A-Z0-9_]*", value):
+            raise ValueError("api_key_env must be an environment variable name")
+        return value
+
+    @field_validator("parameters")
+    @classmethod
+    def no_credentials(cls, value: dict[str, Any]) -> dict[str, Any]:
+        for key in value:
+            if any(secret in key.casefold() for secret in _SECRET_KEYS):
+                raise ValueError("model parameters must not contain credentials")
+        return value
+
+    @property
+    def fingerprint(self) -> str:
+        return digest(self.model_dump_json())
+
+
+class ModelsConfig(BaseModel):
+    """All model choices that can change a score."""
+
+    llm: ModelSpec = Field(
+        default_factory=lambda: ModelSpec(provider="extractive", model="extractive-v1")
+    )
+    embedding: ModelSpec = Field(
+        default_factory=lambda: ModelSpec(provider="hashing", model="local-hashing-v1")
+    )
+    reranker: ModelSpec = Field(
+        default_factory=lambda: ModelSpec(provider="lexical", model="lexical-v1")
+    )
+    prompt_hash: str = ""
+    judge_hash: str = ""
+    rubric_hash: str = ""
+
+
 class ExperimentConfig(BaseModel):
-    """Everything needed to reproduce an experiment."""
+    """Everything needed to reproduce an experiment, including model identity."""
 
     system_id: str
     dataset_id: str
@@ -80,11 +129,16 @@ class ExperimentConfig(BaseModel):
     min_rerank_score: float = Field(default=0.0, ge=0.0, le=1.0)
     repetitions: int = Field(default=1, ge=1, le=10)
     filters: dict[str, str] = Field(default_factory=dict)
+    models: ModelsConfig = Field(default_factory=ModelsConfig)
+    dataset_checksum: str = ""
+    code_version: str = "0.2.0"
+    git_sha: str = ""
     dataset_version: str = "1.0"
     system_version: str = "1.0"
 
     @property
     def experiment_id(self) -> str:
+        """Stable hash of every artifact that can influence the score."""
         payload = self.model_dump_json(exclude={"dataset_version", "system_version"})
         return digest(payload)[:16]
 

@@ -1,0 +1,194 @@
+"""Machine-first CLI for the Ival evaluation platform.
+
+All output is JSON. Exit codes: 0 ok, 2 validation, 3 runtime, 4 not found.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from typing import Any
+
+from rageval.config import Settings, get_settings
+from rageval.logging import configure_logging
+from rageval.platform.errors import NotFoundError, PlatformException
+from rageval.platform.models import ExperimentConfig, SystemSpec
+from rageval.platform.service import IvalPlatform
+
+
+def emit(payload: Any, code: int = 0) -> int:
+    stream = sys.stderr if code else sys.stdout
+    print(json.dumps(payload, ensure_ascii=False, default=str), file=stream)
+    return code
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="ival", description="Agent-native RAG evaluation platform"
+    )
+    sub = parser.add_subparsers(dest="group", required=True)
+
+    sub.add_parser("manifest", help="print the machine-readable capability manifest")
+
+    systems = sub.add_parser("systems", help="register and inspect RAG systems")
+    sys_sub = systems.add_subparsers(dest="action", required=True)
+    register = sys_sub.add_parser("register")
+    register.add_argument("--id", required=True)
+    register.add_argument("--name", required=True)
+    register.add_argument("--kind", choices=["local", "http"], required=True)
+    register.add_argument("--config-json", default="{}")
+    register.add_argument("--description", default="")
+    sys_sub.add_parser("list")
+    health = sys_sub.add_parser("health")
+    health.add_argument("system_id")
+
+    datasets = sub.add_parser("datasets", help="register and inspect datasets")
+    data_sub = datasets.add_subparsers(dest="action", required=True)
+    data_register = data_sub.add_parser("register")
+    data_register.add_argument("path")
+    data_register.add_argument("--id", required=True)
+    data_register.add_argument("--name", default="")
+    data_register.add_argument("--version", default="1.0")
+    data_register.add_argument("--description", default="")
+    data_sub.add_parser("list")
+
+    experiments = sub.add_parser("experiments", help="run and inspect experiments")
+    exp_sub = experiments.add_subparsers(dest="action", required=True)
+    run = exp_sub.add_parser("run")
+    run.add_argument("--system", required=True)
+    run.add_argument("--dataset", required=True)
+    run.add_argument("--top-k", type=int, default=10)
+    run.add_argument("--mode", choices=["lexical", "semantic", "hybrid"], default="hybrid")
+    run.add_argument("--reranker", choices=["none", "lexical", "cohere"], default="lexical")
+    run.add_argument("--alpha", type=float, default=0.5)
+    run.add_argument("--repetitions", type=int, default=1)
+    exp_sub.add_parser("list")
+    get = exp_sub.add_parser("get")
+    get.add_argument("experiment_id")
+
+    feedback = sub.add_parser("feedback", help="get actionable findings")
+    feedback.add_argument("experiment_id")
+
+    diagnose = sub.add_parser("diagnose", help="recompute findings for an experiment")
+    diagnose.add_argument("experiment_id")
+
+    compare = sub.add_parser("compare", help="compare two experiments")
+    compare.add_argument("baseline_id")
+    compare.add_argument("candidate_id")
+
+    return parser
+
+
+def _config_from_args(args: argparse.Namespace) -> dict[str, Any]:
+    value = json.loads(args.config_json)
+    if not isinstance(value, dict):
+        raise ValueError("--config-json must be a JSON object")
+    return value
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    settings: Settings = get_settings()
+    configure_logging(
+        settings.model_copy(update={"log_json": True}),
+        force=True,
+        stream_name="stderr",
+    )
+    platform = IvalPlatform()
+
+    try:
+        if args.group == "manifest":
+            return emit(platform.manifest())
+
+        if args.group == "systems":
+            if args.action == "register":
+                spec = SystemSpec(
+                    id=args.id,
+                    name=args.name,
+                    kind=args.kind,
+                    description=args.description,
+                    config=_config_from_args(args),
+                )
+                return emit(platform.register_system(spec).model_dump(mode="json"))
+            if args.action == "list":
+                return emit([item.model_dump(mode="json") for item in platform.systems.list()])
+            if args.action == "health":
+                return emit(platform.health(args.system_id))
+
+        if args.group == "datasets":
+            if args.action == "register":
+                return emit(
+                    platform.register_dataset(
+                        args.path,
+                        dataset_id=args.id,
+                        name=args.name,
+                        version=args.version,
+                        description=args.description,
+                    )
+                )
+            if args.action == "list":
+                return emit([item.model_dump(mode="json") for item in platform.datasets.list()])
+
+        if args.group == "experiments":
+            if args.action == "run":
+                config = ExperimentConfig(
+                    system_id=args.system,
+                    dataset_id=args.dataset,
+                    top_k=args.top_k,
+                    retrieval_mode=args.mode,
+                    reranker=args.reranker,
+                    alpha=args.alpha,
+                    repetitions=args.repetitions,
+                )
+                result, feedback = platform.run_experiment(config)
+                return emit(
+                    {
+                        "experiment_id": result.experiment_id,
+                        "status": result.status,
+                        "metrics": result.metrics,
+                        "artifacts": result.artifacts,
+                        "feedback": feedback.model_dump(mode="json"),
+                    }
+                )
+            if args.action == "list":
+                return emit(platform.list_experiments())
+            if args.action == "get":
+                result = platform.get_experiment(args.experiment_id)
+                return emit(result.model_dump(mode="json"))
+
+        if args.group == "feedback":
+            return emit(platform.get_feedback(args.experiment_id).model_dump(mode="json"))
+        if args.group == "diagnose":
+            return emit(platform.diagnose(args.experiment_id).model_dump(mode="json"))
+        if args.group == "compare":
+            return emit(
+                platform.compare(args.baseline_id, args.candidate_id).model_dump(mode="json")
+            )
+    except PlatformException as exc:
+        return emit(exc.as_dict(), 4 if isinstance(exc, NotFoundError) else 2)
+    except (ValueError, json.JSONDecodeError, OSError) as exc:
+        return emit(
+            {
+                "code": "validation_error",
+                "message": str(exc),
+                "suggestion": "check command arguments and JSON payloads",
+                "status_code": 422,
+            },
+            2,
+        )
+    except Exception as exc:
+        return emit(
+            {
+                "code": "runtime_error",
+                "message": str(exc),
+                "suggestion": "inspect the experiment trace artifact",
+                "status_code": 500,
+            },
+            3,
+        )
+    return emit({"code": "validation_error", "message": "unknown command"}, 2)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

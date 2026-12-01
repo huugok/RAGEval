@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 
 from rageval.config import Settings
 from rageval.domain import Evidence, QueryFilters, SearchHit
@@ -51,7 +52,11 @@ class LocalSystemAdapter:
         pipeline = RAGPipeline(settings)
         source_dir = self.config.get("source_dir")
         if source_dir and not pipeline.store.document_ids():
-            asyncio.run(pipeline.ingest(str(source_dir), save=True))
+            # Runs in a worker thread so this works from sync CLI and async API.
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pool.submit(
+                    lambda: asyncio.run(pipeline.ingest(str(source_dir), save=True))
+                ).result()
         self._pipeline = pipeline
 
     @property
@@ -111,7 +116,17 @@ class LocalSystemAdapter:
 
     def health(self) -> HealthStatus:
         try:
-            stats = self.pipeline.store.stats()
+            settings = self._settings().model_copy(
+                update={
+                    "retrieval_mode": (
+                        self._experiment.retrieval_mode if self._experiment else "hybrid"
+                    ),
+                    "reranker_provider": (
+                        self._experiment.reranker if self._experiment else "lexical"
+                    ),
+                }
+            )
+            stats = RAGPipeline(settings).store.stats()
             return HealthStatus(
                 healthy=True,
                 details={key: str(value) for key, value in stats.items()},

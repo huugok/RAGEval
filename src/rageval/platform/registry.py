@@ -6,7 +6,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from rageval.evaluation.datasets import GoldenDataset
 from rageval.platform.errors import NotFoundError, ValidationError
@@ -41,7 +41,7 @@ def read_json(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {}
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))
     except (OSError, json.JSONDecodeError) as exc:
         raise ValidationError(f"cannot read registry file {path}: {exc}") from exc
 

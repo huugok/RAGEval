@@ -7,7 +7,8 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 
 from rageval.api.schemas import (
     EvaluateRequest,
@@ -16,11 +17,13 @@ from rageval.api.schemas import (
     JobStatus,
     QueryRequest,
 )
+from rageval.api.v1 import create_v1_router
 from rageval.config import Settings, get_settings
 from rageval.domain import Answer
 from rageval.evaluation import EvaluationRunner, GoldenDataset
 from rageval.generation import RAGPipeline
 from rageval.logging import bind_request_id, configure_logging, get_logger
+from rageval.platform.errors import PlatformException
 
 logger = get_logger(__name__)
 
@@ -41,6 +44,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="RAGEval", version="0.1.0", lifespan=lifespan)
     app.state.pipeline = pipeline
     app.state.settings = settings
+
+    @app.exception_handler(PlatformException)
+    async def platform_exception_handler(_: Request, exc: PlatformException) -> JSONResponse:
+        return JSONResponse(status_code=exc.status_code, content=exc.as_dict())
+
+    app.include_router(create_v1_router())
 
     @app.get("/health", response_model=HealthResponse)
     async def health() -> HealthResponse:

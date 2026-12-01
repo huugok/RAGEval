@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
+import sys
 from collections.abc import MutableMapping
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, TextIO, cast
 
 import structlog
 
@@ -16,13 +17,33 @@ _configured = False
 _SENSITIVE = {"api_key", "authorization", "password", "token", "secret"}
 
 
-def configure_logging(settings: Settings) -> None:
+class _DynamicStream:
+    """Resolves the target stream at write time (avoids stale captured streams)."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def write(self, message: str) -> None:
+        stream = sys.stderr if self.name == "stderr" else sys.stdout
+        stream.write(message)
+
+    def flush(self) -> None:
+        stream = sys.stderr if self.name == "stderr" else sys.stdout
+        stream.flush()
+
+
+def configure_logging(
+    settings: Settings, *, force: bool = False, stream_name: str = "stdout"
+) -> None:
     global _configured
-    if _configured:
+    if _configured and not force:
         return
+    sink = _DynamicStream(stream_name)
     logging.basicConfig(
         format="%(message)s",
         level=getattr(logging, settings.log_level.upper(), logging.INFO),
+        stream=sink,
+        force=force,
     )
     renderer: Any = (
         structlog.processors.JSONRenderer()
@@ -30,6 +51,7 @@ def configure_logging(settings: Settings) -> None:
         else structlog.dev.ConsoleRenderer()
     )
     structlog.configure(
+        logger_factory=structlog.PrintLoggerFactory(file=cast(TextIO, sink)),
         processors=[
             structlog.contextvars.merge_contextvars,
             structlog.processors.add_log_level,
@@ -40,7 +62,7 @@ def configure_logging(settings: Settings) -> None:
         wrapper_class=structlog.make_filtering_bound_logger(
             getattr(logging, settings.log_level.upper(), logging.INFO)
         ),
-        cache_logger_on_first_use=True,
+        cache_logger_on_first_use=False,
     )
     _configured = True
 

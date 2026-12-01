@@ -26,6 +26,7 @@ dev = [
 ]
 
 [project.scripts]
+ival = "rageval.ival_cli:main"
 rageval = "rageval.cli:main"
 
 [build-system]

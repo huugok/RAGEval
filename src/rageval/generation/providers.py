@@ -6,6 +6,7 @@ import re
 
 import httpx
 
+from rageval.domain import Document
 from rageval.generation.base import GenerationRequest, GenerationResult, LLMProvider
 from rageval.generation.context import SYSTEM_PROMPT, ContextBuilder
 from rageval.indexing.embeddings import tokenize
@@ -74,7 +75,7 @@ class OpenAICompatibleLLMProvider:
         model: str,
         api_key: str = "",
         temperature: float = 0.0,
-        documents: dict | None = None,
+        documents: dict[str, Document] | None = None,
         max_context_chars: int = 6000,
         input_price_per_1k: float = 0.0,
         output_price_per_1k: float = 0.0,
@@ -130,7 +131,7 @@ def make_llm_provider(
     model: str = "",
     api_key: str = "",
     temperature: float = 0.0,
-    documents: dict | None = None,
+    documents: dict[str, Document] | None = None,
     max_context_chars: int = 6000,
     input_price_per_1k: float = 0.0,
     output_price_per_1k: float = 0.0,

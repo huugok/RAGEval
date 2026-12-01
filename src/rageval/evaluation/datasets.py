@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -58,6 +57,3 @@ class GoldenDataset(BaseModel):
         if len(ids) != len(set(ids)):
             raise ValueError("duplicate case ids in dataset")
         return cls(cases=tuple(cases))
-
-    def __iter__(self) -> Iterator[GoldenCase]:
-        return iter(self.cases)

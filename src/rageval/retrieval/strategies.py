@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Protocol, runtime_checkable
 
 from rageval.domain import Chunk, QueryFilters, SearchHit
@@ -19,7 +20,7 @@ class RetrievalStrategy(Protocol):
 
 def to_hits(
     results: list[tuple[str, float]],
-    chunks: dict[str, Chunk],
+    chunks: Mapping[str, Chunk],
     strategy: str,
 ) -> list[SearchHit]:
     hits: list[SearchHit] = []

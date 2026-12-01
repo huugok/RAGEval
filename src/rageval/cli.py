@@ -91,12 +91,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "evaluate":
         dataset = GoldenDataset.load(args.dataset)
-        report = EvaluationRunner(settings, top_k=args.top_k).evaluate(dataset, args.corpus)
-        payload = report.model_dump(mode="json", exclude={"cases"})
+        evaluation = EvaluationRunner(settings, top_k=args.top_k).evaluate(dataset, args.corpus)
+        payload = evaluation.model_dump(mode="json", exclude={"cases"})
         print(json.dumps(payload, indent=2, ensure_ascii=False))
         if args.output:
             Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-            Path(args.output).write_text(report.model_dump_json(indent=2), encoding="utf-8")
+            Path(args.output).write_text(evaluation.model_dump_json(indent=2), encoding="utf-8")
         return 0
 
     if args.command == "benchmark":

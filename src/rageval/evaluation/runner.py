@@ -98,7 +98,7 @@ class EvaluationRunner:
             logger.warning("evaluation ingestion had errors", errors=report.errors)
         results: list[CaseResult] = []
 
-        for case in dataset:
+        for case in dataset.cases:
             relevant = self.relevant_chunks(case, pipeline)
             filters = QueryFilters(**case.metadata_filters) if case.metadata_filters else None
             answer, hits, _ = pipeline.answer_with_details(

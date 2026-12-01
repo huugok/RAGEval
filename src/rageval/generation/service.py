@@ -123,5 +123,14 @@ class RAGPipeline:
     ) -> Answer:
         return self.answer_with_details(query, filters=filters, top_k=top_k, mode=mode)[0]
 
-    async def aanswer(self, query: str, **kwargs: object) -> Answer:
-        return await asyncio.to_thread(self.answer, query, **kwargs)
+    async def aanswer(
+        self,
+        query: str,
+        *,
+        filters: QueryFilters | None = None,
+        top_k: int | None = None,
+        mode: RetrievalMode | None = None,
+    ) -> Answer:
+        return await asyncio.to_thread(
+            self.answer, query, filters=filters, top_k=top_k, mode=mode
+        )

@@ -67,8 +67,8 @@ def test_answer_metrics() -> None:
 def test_golden_dataset_validates_and_loads() -> None:
     dataset = GoldenDataset.load(DATASET)
     assert len(dataset.cases) == 15
-    assert any(not case.answerable for case in dataset)
-    assert len({case.id for case in dataset}) == len(dataset.cases)
+    assert any(not case.answerable for case in dataset.cases)
+    assert len({case.id for case in dataset.cases}) == len(dataset.cases)
     with pytest.raises(ValueError):
         GoldenDataset.load(ROOT / "datasets" / "golden" / "missing.jsonl")
 

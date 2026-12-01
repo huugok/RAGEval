@@ -13,7 +13,8 @@ RUN pip install --no-cache-dir uv && \
     uv sync --frozen --no-dev --no-editable --extra postgres && \
     ln -s /app/.venv/bin/rageval /usr/local/bin/rageval
 
-ENV RAG_STORAGE_BACKEND=json \
+ENV PATH="/app/.venv/bin:${PATH}" \
+    RAG_STORAGE_BACKEND=json \
     RAG_INDEX_DIR=/data/index \
     RAG_LOG_JSON=true
 

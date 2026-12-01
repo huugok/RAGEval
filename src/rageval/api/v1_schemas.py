@@ -6,6 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from rageval.platform.models import ModelsConfig
+
 
 class SystemRegisterRequest(BaseModel):
     id: str
@@ -33,6 +35,7 @@ class ExperimentRunRequest(BaseModel):
     min_rerank_score: float = Field(default=0.0, ge=0.0, le=1.0)
     repetitions: int = Field(default=1, ge=1, le=10)
     filters: dict[str, str] = Field(default_factory=dict)
+    models: ModelsConfig | None = None
 
 
 class CompareRequest(BaseModel):

@@ -21,6 +21,7 @@ from rageval.evaluation.metrics import (
 from rageval.logging import get_logger
 from rageval.platform.adapters import RetrievedItem, make_adapter
 from rageval.platform.errors import ExperimentError
+from rageval.platform.identity import code_revision
 from rageval.platform.models import (
     CaseResult,
     ExperimentConfig,
@@ -136,6 +137,8 @@ class ExperimentRunner:
             update={
                 "dataset_version": dataset.version,
                 "system_version": system.version,
+                "dataset_checksum": dataset.checksum,
+                "git_sha": config.git_sha or code_revision(),
             }
         )
         cases = self.datasets.load_cases(config.dataset_id).cases

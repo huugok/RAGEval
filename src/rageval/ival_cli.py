@@ -11,9 +11,10 @@ import sys
 from typing import Any
 
 from rageval.config import Settings, get_settings
+from rageval.evaluation.datasets import GoldenDataset
 from rageval.logging import configure_logging
 from rageval.platform.errors import NotFoundError, PlatformException
-from rageval.platform.models import ExperimentConfig, SystemSpec
+from rageval.platform.models import ExperimentConfig, ModelsConfig, SystemSpec
 from rageval.platform.service import IvalPlatform
 
 
@@ -30,6 +31,18 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="group", required=True)
 
     sub.add_parser("manifest", help="print the machine-readable capability manifest")
+
+    projects = sub.add_parser("projects", help="create isolated benchmarking projects")
+    project_sub = projects.add_subparsers(dest="action", required=True)
+    project_init = project_sub.add_parser("init")
+    project_init.add_argument("id")
+    project_init.add_argument("--corpus", required=True)
+    project_init.add_argument("--name", default="")
+    project_init.add_argument("--language", default="es")
+    project_init.add_argument("--domain", default="")
+    project_init.add_argument("--seed", type=int, default=7)
+    project_init.add_argument("--budget-usd", type=float, default=0.0)
+    project_sub.add_parser("list")
 
     systems = sub.add_parser("systems", help="register and inspect RAG systems")
     sys_sub = systems.add_subparsers(dest="action", required=True)
@@ -52,6 +65,9 @@ def build_parser() -> argparse.ArgumentParser:
     data_register.add_argument("--version", default="1.0")
     data_register.add_argument("--description", default="")
     data_sub.add_parser("list")
+    migrate = data_sub.add_parser("migrate", help="convert a v1 dataset to case format v2")
+    migrate.add_argument("--input", required=True)
+    migrate.add_argument("--output", required=True)
 
     experiments = sub.add_parser("experiments", help="run and inspect experiments")
     exp_sub = experiments.add_subparsers(dest="action", required=True)
@@ -63,6 +79,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--reranker", choices=["none", "lexical", "cohere"], default="lexical")
     run.add_argument("--alpha", type=float, default=0.5)
     run.add_argument("--repetitions", type=int, default=1)
+    run.add_argument(
+        "--models-json", default="", help="JSON with llm/embedding/reranker model specs"
+    )
     exp_sub.add_parser("list")
     get = exp_sub.add_parser("get")
     get.add_argument("experiment_id")
@@ -101,6 +120,22 @@ def main(argv: list[str] | None = None) -> int:
         if args.group == "manifest":
             return emit(platform.manifest())
 
+        if args.group == "projects":
+            if args.action == "init":
+                return emit(
+                    platform.init_project(
+                        args.id,
+                        args.corpus,
+                        name=args.name,
+                        language=args.language,
+                        domain=args.domain,
+                        seed=args.seed,
+                        budget_usd=args.budget_usd,
+                    )
+                )
+            if args.action == "list":
+                return emit(platform.list_projects())
+
         if args.group == "systems":
             if args.action == "register":
                 spec = SystemSpec(
@@ -129,9 +164,24 @@ def main(argv: list[str] | None = None) -> int:
                 )
             if args.action == "list":
                 return emit([item.model_dump(mode="json") for item in platform.datasets.list()])
+            if args.action == "migrate":
+                dataset = GoldenDataset.load(args.input).migrate_to_v2()
+                path = dataset.save_jsonl(args.output)
+                return emit(
+                    {
+                        "output": str(path),
+                        "version": dataset.version,
+                        "cases": len(dataset.cases),
+                    }
+                )
 
         if args.group == "experiments":
             if args.action == "run":
+                models = (
+                    ModelsConfig.model_validate(json.loads(args.models_json))
+                    if args.models_json
+                    else ModelsConfig()
+                )
                 config = ExperimentConfig(
                     system_id=args.system,
                     dataset_id=args.dataset,
@@ -140,6 +190,7 @@ def main(argv: list[str] | None = None) -> int:
                     reranker=args.reranker,
                     alpha=args.alpha,
                     repetitions=args.repetitions,
+                    models=models,
                 )
                 result, feedback = platform.run_experiment(config)
                 return emit(

@@ -57,7 +57,10 @@ def create_v1_router(platform: IvalPlatform | None = None) -> APIRouter:
 
     @router.post("/experiments", status_code=201)
     async def run_experiment(request: ExperimentRunRequest) -> dict[str, Any]:
-        config = ExperimentConfig(**request.model_dump())
+        payload = request.model_dump()
+        if payload.get("models") is None:
+            payload.pop("models", None)
+        config = ExperimentConfig(**payload)
         result, feedback = platform.run_experiment(config)
         return {
             "experiment_id": result.experiment_id,

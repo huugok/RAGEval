@@ -11,10 +11,13 @@ from rageval.platform.models import (
     FeedbackReport,
     Finding,
     HealthStatus,
+    ModelsConfig,
+    ModelSpec,
     PlatformError,
     RecommendedAction,
     SystemSpec,
 )
+from rageval.platform.projects import ProjectRegistry
 from rageval.platform.registry import DatasetRegistry, ExperimentStore, SystemRegistry
 
 __all__ = [
@@ -28,7 +31,10 @@ __all__ = [
     "FeedbackReport",
     "Finding",
     "HealthStatus",
+    "ModelSpec",
+    "ModelsConfig",
     "PlatformError",
+    "ProjectRegistry",
     "RecommendedAction",
     "SystemRegistry",
     "SystemSpec",

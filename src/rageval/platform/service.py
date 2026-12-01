@@ -16,6 +16,7 @@ from rageval.platform.models import (
     FeedbackReport,
     SystemSpec,
 )
+from rageval.platform.projects import ProjectRegistry
 from rageval.platform.registry import (
     DatasetRegistry,
     ExperimentStore,
@@ -69,6 +70,7 @@ class IvalPlatform:
         self.root = root or default_root()
         self.systems = SystemRegistry(self.root)
         self.datasets = DatasetRegistry(self.root)
+        self.projects = ProjectRegistry(self.root)
         self.store = ExperimentStore(self.root)
         self.runner = ExperimentRunner(self.systems, self.datasets)
 
@@ -83,6 +85,31 @@ class IvalPlatform:
         spec = self.systems.get(system_id)
         adapter = make_adapter(spec)
         return {"system_id": system_id, **adapter.health().model_dump()}
+
+    def init_project(
+        self,
+        project_id: str,
+        corpus: str | Path,
+        *,
+        name: str = "",
+        language: str = "es",
+        domain: str = "",
+        seed: int = 7,
+        budget_usd: float = 0.0,
+    ) -> dict[str, Any]:
+        spec = self.projects.init(
+            project_id,
+            corpus,
+            name=name,
+            language=language,
+            domain=domain,
+            seed=seed,
+            budget_usd=budget_usd,
+        )
+        return spec.model_dump(mode="json")
+
+    def list_projects(self) -> list[dict[str, Any]]:
+        return [item.model_dump(mode="json") for item in self.projects.list()]
 
     def register_dataset(
         self,

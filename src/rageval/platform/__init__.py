@@ -17,6 +17,7 @@ from rageval.platform.models import (
     RecommendedAction,
     SystemSpec,
 )
+from rageval.platform.projects import ProjectRegistry
 from rageval.platform.registry import DatasetRegistry, ExperimentStore, SystemRegistry
 
 __all__ = [
@@ -33,6 +34,7 @@ __all__ = [
     "ModelSpec",
     "ModelsConfig",
     "PlatformError",
+    "ProjectRegistry",
     "RecommendedAction",
     "SystemRegistry",
     "SystemSpec",

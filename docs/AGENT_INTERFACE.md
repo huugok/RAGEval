@@ -7,11 +7,14 @@ never ask for confirmation.
 
 ```bash
 ival manifest
+ival projects init soporte-acme --corpus ~/docs/acme --language es
+ival datasets migrate --input datasets/golden/queries.jsonl --output datasets/golden/v2.jsonl
 ival systems register --id my-rag --name "My RAG" --kind http \
   --config-json '{"retrieve_url":"http://host/retrieve","generate_url":"http://host/generate","api_key_env":"MY_RAG_KEY"}'
 ival systems health my-rag
 ival datasets register datasets/golden/queries.jsonl --id golden
-ival experiments run --system my-rag --dataset golden --top-k 10 --mode hybrid
+ival experiments run --system my-rag --dataset golden --top-k 10 --mode hybrid \
+  --models-json '{"llm":{"provider":"openai-compatible","model":"gpt-x"}}'
 ival feedback <experiment_id>
 ival diagnose <experiment_id>
 ival compare <baseline_id> <candidate_id>
@@ -108,6 +111,14 @@ JSONL, one case per line:
 At least one relevance signal is required. Explicit `relevant_chunk_ids` give
 the most precise citation scoring; keyword/source signals work when chunk IDs
 are not stable across systems.
+
+Case format **v2** extends the above with `type`, `turns`, `gold_spans`,
+`reference_answer`, `required_facts`, `forbidden_claims`, `expected_behavior`,
+`language`, `difficulty`, `origin` and `review`. v1 cases keep loading; use
+`ival datasets migrate` to convert them. A project workspace created with
+`ival projects init` contains `project.yaml`, `corpus/manifest.json` with hashes,
+`datasets/v1/{dev,test}.jsonl`, `rubric/v1.yaml` and directories for systems,
+runs and reports. `projects/` is gitignored because corpora may hold client data.
 
 ## Feedback contract
 

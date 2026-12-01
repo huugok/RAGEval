@@ -14,3 +14,4 @@ build/
 *.log
 data/index/*
 !data/index/.gitkeep
+projects/

@@ -1,7 +1,14 @@
 """Evaluation package."""
 
 from rageval.evaluation.benchmark import Benchmark, BenchmarkResult
-from rageval.evaluation.datasets import GoldenCase, GoldenDataset
+from rageval.evaluation.datasets import (
+    GoldenCase,
+    GoldenDataset,
+    GoldSpan,
+    RequiredFact,
+    Review,
+    Turn,
+)
 from rageval.evaluation.metrics import (
     answer_faithfulness,
     answer_relevance,
@@ -21,8 +28,12 @@ __all__ = [
     "CaseResult",
     "EvaluationReport",
     "EvaluationRunner",
+    "GoldSpan",
     "GoldenCase",
     "GoldenDataset",
+    "RequiredFact",
+    "Review",
+    "Turn",
     "answer_faithfulness",
     "answer_relevance",
     "citation_correctness",

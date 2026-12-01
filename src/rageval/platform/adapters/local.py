@@ -51,9 +51,9 @@ class LocalSystemAdapter:
             index_dir=str(config.get("index_dir", "./data/index")),
             index_name=self.index_name,
             embedding_dim=dimension,
-            embedding_provider=embedding_provider,  # type: ignore[arg-type]
+            embedding_provider=embedding_provider,
             embedding_model=models.embedding.model,
-            llm_provider=llm_provider,  # type: ignore[arg-type]
+            llm_provider=llm_provider,
             log_json=False,
         )
 

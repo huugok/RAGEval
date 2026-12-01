@@ -22,9 +22,9 @@ class VectorIndex:
     def __init__(self, dimension: int) -> None:
         self.dimension = dimension
         self.ids: list[str] = []
+        self.chunks: Mapping[str, Chunk] = {}
+        self.documents: Mapping[str, Document] = {}
         self._matrix: np.ndarray | None = None
-        self._chunks: Mapping[str, Chunk] = {}
-        self._documents: Mapping[str, Document] = {}
 
     def rebuild(
         self,
@@ -45,8 +45,8 @@ class VectorIndex:
             self.ids.append(chunk_id)
             vectors.append(normalize(vector))
         self._matrix = np.stack(vectors) if vectors else None
-        self._chunks = chunks
-        self._documents = documents
+        self.chunks = chunks
+        self.documents = documents
 
     def search(
         self,
@@ -65,8 +65,8 @@ class VectorIndex:
         filters = filters or QueryFilters()
         results: list[tuple[str, float]] = []
         for chunk_id, score in zip(self.ids, scores, strict=True):
-            chunk = self._chunks[chunk_id]
-            if filters.matches(chunk, self._documents.get(chunk.document_id)):
+            chunk = self.chunks[chunk_id]
+            if filters.matches(chunk, self.documents.get(chunk.document_id)):
                 value = float(score)
                 if math.isfinite(value):
                     results.append((chunk_id, value))

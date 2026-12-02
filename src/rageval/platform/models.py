@@ -78,6 +78,9 @@ class ModelSpec(BaseModel):
     base_url: str = ""
     api_key_env: str = ""
     parameters: dict[str, Any] = Field(default_factory=dict)
+    prompt_template: str = ""
+    max_tokens: int = Field(default=0, ge=0)
+    retries: int = Field(default=0, ge=0, le=5)
     input_price_per_1k: float = Field(default=0.0, ge=0.0)
     output_price_per_1k: float = Field(default=0.0, ge=0.0)
 
@@ -117,6 +120,12 @@ class ModelsConfig(BaseModel):
     judge_hash: str = ""
     rubric_hash: str = ""
 
+    @model_validator(mode="after")
+    def hash_prompt(self) -> ModelsConfig:
+        if not self.prompt_hash and self.llm.prompt_template:
+            self.prompt_hash = digest(self.llm.prompt_template)
+        return self
+
 
 class ExperimentConfig(BaseModel):
     """Everything needed to reproduce an experiment, including model identity."""
@@ -125,6 +134,8 @@ class ExperimentConfig(BaseModel):
     dataset_id: str
     top_k: int = Field(default=10, ge=1, le=100)
     gold_span_overlap: float = Field(default=0.6, ge=0.0, le=1.0)
+    comparison_mode: Literal["end_to_end", "fixed_retrieval", "gold_context"] = "end_to_end"
+    retrieval_system_id: str = ""
     retrieval_mode: Literal["lexical", "semantic", "hybrid"] = "hybrid"
     reranker: Literal["none", "lexical", "cohere"] = "lexical"
     alpha: float = Field(default=0.5, ge=0.0, le=1.0)

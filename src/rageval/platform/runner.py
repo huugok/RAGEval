@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Any
 
@@ -28,16 +29,43 @@ from rageval.evaluation.relevance import resolve_by_spans, span_text
 from rageval.logging import get_logger
 from rageval.platform.adapters import RetrievedItem, make_adapter
 from rageval.platform.errors import ExperimentError
+from rageval.platform.evidence import EvidenceCache
 from rageval.platform.identity import code_revision
 from rageval.platform.models import (
     CaseResult,
     ExperimentConfig,
     ExperimentResult,
+    digest,
     utc_now,
 )
 from rageval.platform.registry import DatasetRegistry, SystemRegistry
 
 logger = get_logger(__name__)
+
+
+def evidence_fingerprint(items: list[RetrievedItem]) -> str:
+    """Hash of the evidence a candidate actually received."""
+    return digest(
+        json.dumps([[item.chunk_id, item.text] for item in items], ensure_ascii=False)
+    )
+
+
+def gold_evidence(case: GoldenCase, corpus_source: str) -> list[RetrievedItem]:
+    """Build generation evidence from the gold excerpts of a case."""
+    items: list[RetrievedItem] = []
+    for index, span in enumerate(case.gold_spans):
+        text = span_text(span, corpus_source)
+        if text.strip():
+            items.append(
+                RetrievedItem(
+                    chunk_id=f"gold-{index}",
+                    text=text,
+                    score=1.0,
+                    document_id=span.document_id,
+                    source_uri=f"gold://{span.document_id}",
+                )
+            )
+    return items
 
 
 def resolve_legacy_relevant(
@@ -164,8 +192,28 @@ class ExperimentRunner:
             }
         )
         cases = self.datasets.load_cases(config.dataset_id).cases
+        if config.comparison_mode == "gold_context":
+            missing = [
+                case.id
+                for case in cases
+                if not gold_evidence(case, dataset.corpus_source)
+            ]
+            if missing:
+                raise ExperimentError(
+                    f"gold_context needs gold text for cases: {', '.join(missing[:5])}",
+                    "add gold_spans.text or register the dataset with its corpus",
+                )
         adapter = make_adapter(system)
         adapter.configure(config)
+        retrieval_adapter = adapter
+        if config.retrieval_system_id and config.retrieval_system_id != config.system_id:
+            try:
+                retrieval_spec = self.systems.get(config.retrieval_system_id)
+            except Exception as exc:
+                raise ExperimentError(str(exc), "register the retrieval system first") from exc
+            retrieval_adapter = make_adapter(retrieval_spec)
+            retrieval_adapter.configure(config)
+        cache = EvidenceCache(self.datasets.path.parent)
         started = time.perf_counter()
         results: list[CaseResult] = []
         trace: list[dict[str, Any]] = []
@@ -185,19 +233,40 @@ class ExperimentRunner:
                     }
                 )
                 try:
-                    retrieve_started = time.perf_counter()
-                    items = adapter.retrieve(case.query, config.top_k, filters)
-                    retrieve_ms = (time.perf_counter() - retrieve_started) * 1000
-                    retrieve_times.append(retrieve_ms)
+                    retrieve_ms = 0.0
+                    evidence_source = "gold"
+                    if config.comparison_mode == "gold_context":
+                        items = gold_evidence(case, dataset.corpus_source)
+                    elif config.comparison_mode == "fixed_retrieval":
+                        cache_key = EvidenceCache.key(config, case.id)
+                        cached = cache.get(cache_key)
+                        if cached is not None:
+                            items = cached
+                            evidence_source = "cache"
+                        else:
+                            retrieve_started = time.perf_counter()
+                            items = retrieval_adapter.retrieve(case.query, config.top_k, filters)
+                            retrieve_ms = (time.perf_counter() - retrieve_started) * 1000
+                            cache.put(cache_key, items)
+                            evidence_source = "retrieved"
+                    else:
+                        retrieve_started = time.perf_counter()
+                        items = retrieval_adapter.retrieve(case.query, config.top_k, filters)
+                        retrieve_ms = (time.perf_counter() - retrieve_started) * 1000
+                        evidence_source = "system"
+                    if retrieve_ms:
+                        retrieve_times.append(retrieve_ms)
                     trace.append(
                         {
                             "case_id": case.id,
                             "event": "retrieve",
                             "repetition": repetition,
+                            "source": evidence_source,
                             "duration_ms": round(retrieve_ms, 3),
                             "top_k": config.top_k,
                             "result_count": len(items),
                             "result_ids": [item.chunk_id for item in items],
+                            "evidence_fingerprint": evidence_fingerprint(items),
                             "timestamp": utc_now(),
                         }
                     )
@@ -239,6 +308,11 @@ class ExperimentRunner:
                             "abstained": output.abstained,
                             "citations": list(output.citations),
                             "provider": output.provider,
+                            "comparison_mode": config.comparison_mode,
+                            "prompt_hash": config.models.prompt_hash,
+                            "max_tokens": config.models.llm.max_tokens,
+                            "retries": config.models.llm.retries,
+                            "evidence_fingerprint": evidence_fingerprint(items),
                             "timestamp": utc_now(),
                         }
                     )

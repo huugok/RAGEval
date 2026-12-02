@@ -79,6 +79,12 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--dataset", required=True)
     run.add_argument("--top-k", type=int, default=10)
     run.add_argument("--gold-overlap", type=float, default=0.6)
+    run.add_argument(
+        "--comparison-mode",
+        choices=["end_to_end", "fixed_retrieval", "gold_context"],
+        default="end_to_end",
+    )
+    run.add_argument("--retrieval-system", default="")
     run.add_argument("--mode", choices=["lexical", "semantic", "hybrid"], default="hybrid")
     run.add_argument("--reranker", choices=["none", "lexical", "cohere"], default="lexical")
     run.add_argument("--alpha", type=float, default=0.5)
@@ -192,6 +198,8 @@ def main(argv: list[str] | None = None) -> int:
                     dataset_id=args.dataset,
                     top_k=args.top_k,
                     gold_span_overlap=args.gold_overlap,
+                    comparison_mode=args.comparison_mode,
+                    retrieval_system_id=args.retrieval_system,
                     retrieval_mode=args.mode,
                     reranker=args.reranker,
                     alpha=args.alpha,

@@ -16,7 +16,9 @@ ival datasets register datasets/golden/v2.jsonl --id golden \
   --corpus datasets/golden/documents
 ival experiments run --system my-rag --dataset golden --top-k 10 --mode hybrid \
   --gold-overlap 0.6 \
-  --models-json '{"llm":{"provider":"openai-compatible","model":"gpt-x"}}'
+  --comparison-mode fixed_retrieval --retrieval-system reference-rag \
+  --models-json '{"llm":{"provider":"openai-compatible","model":"gpt-x",
+                         "prompt_template":"v1","max_tokens":400,"retries":2}}'
 ival feedback <experiment_id>
 ival diagnose <experiment_id>
 ival compare <baseline_id> <candidate_id>
@@ -133,6 +135,21 @@ convert them. A project workspace created with
 `ival projects init` contains `project.yaml`, `corpus/manifest.json` with hashes,
 `datasets/v1/{dev,test}.jsonl`, `rubric/v1.yaml` and directories for systems,
 runs and reports. `projects/` is gitignored because corpora may hold client data.
+
+## Fair comparison
+
+`comparison_mode` is part of the experiment identity and is recorded in the
+`generate` trace event together with `prompt_hash`, `max_tokens` and `retries`:
+
+- `end_to_end`: each system retrieves and generates with its own stack.
+- `fixed_retrieval`: evidence is cached per dataset and retrieval configuration;
+  the first run fixes it and later candidates receive the same chunks. Set
+  `retrieval_system_id` to choose which system provides that evidence.
+- `gold_context`: generation receives only the gold excerpts; it measures the
+  ceiling of the LLM. The dataset needs `gold_spans.text` or a registered corpus.
+
+Every `retrieve` and `generate` event carries an `evidence_fingerprint`, so an
+agent can verify that two candidates saw byte-identical evidence.
 
 ## Answer scoring
 

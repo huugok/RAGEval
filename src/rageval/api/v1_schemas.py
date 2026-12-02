@@ -31,6 +31,8 @@ class ExperimentRunRequest(BaseModel):
     dataset_id: str
     top_k: int = Field(default=10, ge=1, le=100)
     gold_span_overlap: float = Field(default=0.6, ge=0.0, le=1.0)
+    comparison_mode: Literal["end_to_end", "fixed_retrieval", "gold_context"] = "end_to_end"
+    retrieval_system_id: str = ""
     retrieval_mode: Literal["lexical", "semantic", "hybrid"] = "hybrid"
     reranker: Literal["none", "lexical", "cohere"] = "lexical"
     alpha: float = Field(default=0.5, ge=0.0, le=1.0)

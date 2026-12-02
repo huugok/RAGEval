@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 
 from rageval.config import Settings
-from rageval.domain import Evidence, QueryFilters, SearchHit
+from rageval.domain import Chunk, Evidence, QueryFilters, SearchHit
 from rageval.generation import RAGPipeline
 from rageval.platform.adapters.base import GeneratedOutput, RetrievedItem
 from rageval.platform.models import ExperimentConfig, HealthStatus, SystemSpec, digest
@@ -118,11 +118,25 @@ class LocalSystemAdapter:
         return items
 
     def generate(self, query: str, evidence: Sequence[RetrievedItem]) -> GeneratedOutput:
-        selected = [
-            self._evidence[item.chunk_id]
-            for item in evidence
-            if item.chunk_id in self._evidence
-        ]
+        selected: list[Evidence] = []
+        for index, item in enumerate(evidence):
+            cached = self._evidence.get(item.chunk_id)
+            if cached is None:
+                # fixed_retrieval and gold_context hand over evidence produced
+                # by another system or by the dataset itself.
+                chunk = Chunk(
+                    id=item.chunk_id,
+                    document_id=item.document_id,
+                    text=item.text,
+                    ordinal=index,
+                    metadata=dict(item.metadata),
+                )
+                cached = Evidence(
+                    hit=SearchHit(chunk=chunk, score=item.score),
+                    rerank_score=item.score,
+                    excerpt=item.text,
+                )
+            selected.append(cached)
         answer = self.pipeline.generator.generate(query, selected)
         return GeneratedOutput(
             text=answer.text,

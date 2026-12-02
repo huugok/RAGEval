@@ -11,7 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 StorageBackend = Literal["memory", "json", "postgres"]
 EmbeddingProvider = Literal["hashing", "sentence-transformers", "openai-compatible"]
 RetrievalMode = Literal["lexical", "semantic", "hybrid"]
-RerankerProvider = Literal["none", "lexical", "cohere"]
+RerankerProvider = Literal["none", "lexical", "cohere", "cross_encoder", "http"]
 LLMProvider = Literal["extractive", "openai-compatible"]
 
 
@@ -109,6 +109,8 @@ class Settings(BaseSettings):
             raise ValueError("embedding_base_url is required for openai-compatible embeddings")
         if self.reranker_provider == "cohere" and not self.reranker_api_key:
             raise ValueError("reranker_api_key is required for cohere reranking")
+        if self.reranker_provider == "http" and not self.reranker_base_url:
+            raise ValueError("reranker_base_url is required for http reranking")
         if self.llm_provider == "openai-compatible" and not self.llm_base_url:
             raise ValueError("llm_base_url is required for openai-compatible generation")
         return self

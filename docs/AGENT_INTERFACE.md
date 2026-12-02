@@ -151,6 +151,14 @@ runs and reports. `projects/` is gitignored because corpora may hold client data
 Every `retrieve` and `generate` event carries an `evidence_fingerprint`, so an
 agent can verify that two candidates saw byte-identical evidence.
 
+## Rerankers
+
+`--reranker` accepts `none`, `lexical`, `cohere`, `cross_encoder` (local
+`sentence-transformers`, optional dependency) and `http` (generic endpoint
+returning Cohere-style `results` or a parallel `scores` array). Model name,
+base URL and `api_key_env` are supplied under `reranker` in `--models-json`;
+credentials are always read from the environment.
+
 ## Answer scoring
 
 Answer metrics are deterministic: text is normalised before comparison

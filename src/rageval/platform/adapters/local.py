@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 
@@ -54,6 +55,13 @@ class LocalSystemAdapter:
             embedding_provider=embedding_provider,
             embedding_model=models.embedding.model,
             llm_provider=llm_provider,
+            reranker_model=models.reranker.model,
+            reranker_base_url=models.reranker.base_url,
+            reranker_api_key=(
+                os.environ.get(models.reranker.api_key_env, "")
+                if models.reranker.api_key_env
+                else ""
+            ),
             log_json=False,
         )
 

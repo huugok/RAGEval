@@ -137,7 +137,7 @@ class ExperimentConfig(BaseModel):
     comparison_mode: Literal["end_to_end", "fixed_retrieval", "gold_context"] = "end_to_end"
     retrieval_system_id: str = ""
     retrieval_mode: Literal["lexical", "semantic", "hybrid"] = "hybrid"
-    reranker: Literal["none", "lexical", "cohere"] = "lexical"
+    reranker: Literal["none", "lexical", "cohere", "cross_encoder", "http"] = "lexical"
     alpha: float = Field(default=0.5, ge=0.0, le=1.0)
     min_rerank_score: float = Field(default=0.0, ge=0.0, le=1.0)
     repetitions: int = Field(default=1, ge=1, le=10)

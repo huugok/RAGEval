@@ -23,12 +23,14 @@ class DatasetRegisterRequest(BaseModel):
     name: str = ""
     version: str = "1.0"
     description: str = ""
+    corpus: str = ""
 
 
 class ExperimentRunRequest(BaseModel):
     system_id: str
     dataset_id: str
     top_k: int = Field(default=10, ge=1, le=100)
+    gold_span_overlap: float = Field(default=0.6, ge=0.0, le=1.0)
     retrieval_mode: Literal["lexical", "semantic", "hybrid"] = "hybrid"
     reranker: Literal["none", "lexical", "cohere"] = "lexical"
     alpha: float = Field(default=0.5, ge=0.0, le=1.0)

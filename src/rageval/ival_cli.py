@@ -64,6 +64,9 @@ def build_parser() -> argparse.ArgumentParser:
     data_register.add_argument("--name", default="")
     data_register.add_argument("--version", default="1.0")
     data_register.add_argument("--description", default="")
+    data_register.add_argument(
+        "--corpus", default="", help="corpus root used to resolve gold span offsets"
+    )
     data_sub.add_parser("list")
     migrate = data_sub.add_parser("migrate", help="convert a v1 dataset to case format v2")
     migrate.add_argument("--input", required=True)
@@ -75,6 +78,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--system", required=True)
     run.add_argument("--dataset", required=True)
     run.add_argument("--top-k", type=int, default=10)
+    run.add_argument("--gold-overlap", type=float, default=0.6)
     run.add_argument("--mode", choices=["lexical", "semantic", "hybrid"], default="hybrid")
     run.add_argument("--reranker", choices=["none", "lexical", "cohere"], default="lexical")
     run.add_argument("--alpha", type=float, default=0.5)
@@ -160,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
                         name=args.name,
                         version=args.version,
                         description=args.description,
+                        corpus=args.corpus or None,
                     )
                 )
             if args.action == "list":
@@ -186,6 +191,7 @@ def main(argv: list[str] | None = None) -> int:
                     system_id=args.system,
                     dataset_id=args.dataset,
                     top_k=args.top_k,
+                    gold_span_overlap=args.gold_overlap,
                     retrieval_mode=args.mode,
                     reranker=args.reranker,
                     alpha=args.alpha,

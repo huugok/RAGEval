@@ -18,6 +18,7 @@ from rageval.evaluation.metrics import (
     recall_at_k,
     reciprocal_rank,
 )
+from rageval.evaluation.relevance import resolve_by_spans, span_text
 from rageval.logging import get_logger
 from rageval.platform.adapters import RetrievedItem, make_adapter
 from rageval.platform.errors import ExperimentError
@@ -33,11 +34,10 @@ from rageval.platform.registry import DatasetRegistry, SystemRegistry
 logger = get_logger(__name__)
 
 
-def resolve_relevant(
-    case: GoldenCase, items: list[RetrievedItem], top_k: int
+def resolve_legacy_relevant(
+    case: GoldenCase, items: list[RetrievedItem]
 ) -> tuple[set[str], list[str]]:
-    """Resolve expected results to chunk IDs comparable with retrieved IDs."""
-    del top_k
+    """v1 relevance signals, kept for cases without usable gold spans."""
     if case.relevant_chunk_ids:
         return set(case.relevant_chunk_ids), list(case.relevant_chunk_ids)
 
@@ -56,6 +56,33 @@ def resolve_relevant(
         ):
             relevant.add(item.chunk_id)
     return relevant, sorted(relevant)
+
+
+def resolve_relevant(
+    case: GoldenCase,
+    items: list[RetrievedItem],
+    top_k: int,
+    *,
+    corpus_source: str = "",
+    gold_span_overlap: float = 0.6,
+) -> tuple[set[str], list[str], str]:
+    """Resolve relevance from gold text spans, with a v1 fallback.
+
+    The returned method is recorded in the trace so an agent can tell whether
+    the score came from gold spans or from legacy annotations.
+    """
+    del top_k
+    resolved = [
+        (span, text)
+        for span in case.gold_spans
+        if (text := span_text(span, corpus_source)).strip()
+    ]
+    if resolved:
+        ids = resolve_by_spans(resolved, items, gold_span_overlap)
+        return set(ids), ids, "gold_spans"
+    relevant, ids = resolve_legacy_relevant(case, items)
+    method = "legacy_v1" if not case.gold_spans else "legacy_fallback"
+    return relevant, ids, method
 
 
 def build_answer(
@@ -176,7 +203,29 @@ class ExperimentRunner:
                             "timestamp": utc_now(),
                         }
                     )
-                    relevant, relevant_ids = resolve_relevant(case, items, config.top_k)
+                    (
+                        relevant,
+                        relevant_ids,
+                        relevance_method,
+                    ) = resolve_relevant(
+                        case,
+                        items,
+                        config.top_k,
+                        corpus_source=dataset.corpus_source,
+                        gold_span_overlap=config.gold_span_overlap,
+                    )
+                    trace.append(
+                        {
+                            "case_id": case.id,
+                            "event": "relevance",
+                            "repetition": repetition,
+                            "method": relevance_method,
+                            "spans": len(case.gold_spans),
+                            "threshold": config.gold_span_overlap,
+                            "relevant_ids": relevant_ids,
+                            "timestamp": utc_now(),
+                        }
+                    )
                     retrieved = [item.chunk_id for item in items]
 
                     generate_started = time.perf_counter()
@@ -208,6 +257,7 @@ class ExperimentRunner:
                             answerable=case.answerable,
                             retrieved_ids=retrieved,
                             relevant_ids=relevant_ids,
+                            relevance_method=relevance_method,
                             recall_at_k=recall_at_k(retrieved, relevant, config.top_k),
                             precision_at_k=precision_at_k(retrieved, relevant, config.top_k),
                             mrr=reciprocal_rank(retrieved, relevant),

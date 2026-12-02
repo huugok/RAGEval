@@ -106,10 +106,17 @@ class DatasetRegistry:
         name: str = "",
         version: str = "1.0",
         description: str = "",
+        corpus: str | Path | None = None,
     ) -> DatasetSpec:
         source = Path(path).expanduser().resolve()
         if not source.is_file():
             raise NotFoundError(f"dataset file not found: {source}")
+        corpus_source = ""
+        if corpus:
+            corpus_path = Path(corpus).expanduser().resolve()
+            if not corpus_path.exists():
+                raise NotFoundError(f"corpus not found: {corpus_path}")
+            corpus_source = str(corpus_path)
         content = source.read_text(encoding="utf-8")
         try:
             dataset = GoldenDataset.load(source)
@@ -123,6 +130,7 @@ class DatasetRegistry:
             checksum=digest(content),
             case_count=len(dataset.cases),
             description=description,
+            corpus_source=corpus_source,
             intents=tuple(sorted({case.query.split()[0] for case in dataset.cases})),
         )
         payload = self._payload()

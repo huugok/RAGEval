@@ -119,9 +119,15 @@ class IvalPlatform:
         name: str = "",
         version: str = "1.0",
         description: str = "",
+        corpus: str | Path | None = None,
     ) -> dict[str, Any]:
         spec = self.datasets.register(
-            path, dataset_id=dataset_id, name=name, version=version, description=description
+            path,
+            dataset_id=dataset_id,
+            name=name,
+            version=version,
+            description=description,
+            corpus=corpus,
         )
         return spec.model_dump(mode="json")
 

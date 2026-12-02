@@ -23,6 +23,7 @@ class GoldSpan(BaseModel):
     document_id: str
     start: int = Field(ge=0)
     end: int = Field(gt=0)
+    text: str = ""
 
     @model_validator(mode="after")
     def valid_offsets(self) -> GoldSpan:

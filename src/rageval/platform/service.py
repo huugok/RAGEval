@@ -9,6 +9,7 @@ from typing import Any
 from rageval.logging import get_logger
 from rageval.platform.adapters import make_adapter
 from rageval.platform.comparison import compare
+from rageval.platform.dataset_factory import DatasetFactory
 from rageval.platform.feedback import build_feedback
 from rageval.platform.models import (
     ComparisonResult,
@@ -86,6 +87,7 @@ class IvalPlatform:
         self.systems = SystemRegistry(self.root)
         self.datasets = DatasetRegistry(self.root)
         self.projects = ProjectRegistry(self.root)
+        self.dataset_factory = DatasetFactory(self.projects)
         self.store = ExperimentStore(self.root)
         self.reports = ReportStore(self.root)
         self.runner = ExperimentRunner(self.systems, self.datasets)
@@ -126,6 +128,47 @@ class IvalPlatform:
 
     def list_projects(self) -> list[dict[str, Any]]:
         return [item.model_dump(mode="json") for item in self.projects.list()]
+
+    def ingest_corpus(self, project_id: str) -> dict[str, Any]:
+        return self.dataset_factory.ingest(project_id)
+
+    def synthesize_dataset(
+        self,
+        project_id: str,
+        n: int = 250,
+        *,
+        seed: int | None = None,
+        dry_run: bool = False,
+        max_cost_usd: float = 0.0,
+    ) -> dict[str, Any]:
+        return self.dataset_factory.synthesize(
+            project_id, n, seed=seed, dry_run=dry_run, max_cost_usd=max_cost_usd
+        )
+
+    def validate_dataset(self, project_id: str) -> dict[str, Any]:
+        return self.dataset_factory.validate(project_id)
+
+    def review_dataset(
+        self,
+        project_id: str,
+        decisions: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        return self.dataset_factory.review(project_id, decisions)
+
+    def freeze_dataset(
+        self,
+        project_id: str,
+        *,
+        split: str = "60/40",
+        seed: int | None = None,
+    ) -> dict[str, Any]:
+        return self.dataset_factory.freeze(project_id, split=split, seed=seed)
+
+    def dataset_coverage(self, project_id: str) -> dict[str, Any]:
+        return self.dataset_factory.coverage(project_id)
+
+    def import_logs(self, project_id: str, path: str | Path) -> dict[str, Any]:
+        return self.dataset_factory.import_logs(project_id, path)
 
     def register_dataset(
         self,

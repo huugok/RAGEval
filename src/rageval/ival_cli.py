@@ -72,6 +72,32 @@ def build_parser() -> argparse.ArgumentParser:
     migrate.add_argument("--input", required=True)
     migrate.add_argument("--output", required=True)
 
+    synthesize = data_sub.add_parser("synthesize", help="create candidate cases from a corpus")
+    synthesize.add_argument("project")
+    synthesize.add_argument("--n", type=int, default=250)
+    synthesize.add_argument("--seed", type=int, default=-1)
+    synthesize.add_argument("--dry-run", action="store_true")
+    synthesize.add_argument("--max-cost-usd", type=float, default=0.0)
+    validate = data_sub.add_parser("validate", help="validate candidates against the corpus")
+    validate.add_argument("project")
+    review = data_sub.add_parser("review", help="list pending cases or record review decisions")
+    review.add_argument("project")
+    review.add_argument("--decisions-json", default="", help="JSON array of review decisions")
+    freeze = data_sub.add_parser("freeze", help="freeze reviewed cases into dev/test")
+    freeze.add_argument("project")
+    freeze.add_argument("--split", default="60/40")
+    freeze.add_argument("--seed", type=int, default=-1)
+    coverage = data_sub.add_parser("coverage", help="report dataset coverage")
+    coverage.add_argument("project")
+    import_logs = data_sub.add_parser("import-logs", help="import anonymized real questions")
+    import_logs.add_argument("project")
+    import_logs.add_argument("path")
+
+    corpus = sub.add_parser("corpus", help="corpus operations")
+    corpus_sub = corpus.add_subparsers(dest="action", required=True)
+    corpus_ingest = corpus_sub.add_parser("ingest")
+    corpus_ingest.add_argument("project")
+
     experiments = sub.add_parser("experiments", help="run and inspect experiments")
     exp_sub = experiments.add_subparsers(dest="action", required=True)
     run = exp_sub.add_parser("run")
@@ -201,6 +227,36 @@ def main(argv: list[str] | None = None) -> int:
                         "cases": len(dataset.cases),
                     }
                 )
+            if args.action == "synthesize":
+                return emit(
+                    platform.synthesize_dataset(
+                        args.project,
+                        args.n,
+                        seed=args.seed if args.seed >= 0 else None,
+                        dry_run=args.dry_run,
+                        max_cost_usd=args.max_cost_usd,
+                    )
+                )
+            if args.action == "validate":
+                return emit(platform.validate_dataset(args.project))
+            if args.action == "review":
+                decisions = json.loads(args.decisions_json) if args.decisions_json else None
+                return emit(platform.review_dataset(args.project, decisions))
+            if args.action == "freeze":
+                return emit(
+                    platform.freeze_dataset(
+                        args.project,
+                        split=args.split,
+                        seed=args.seed if args.seed >= 0 else None,
+                    )
+                )
+            if args.action == "coverage":
+                return emit(platform.dataset_coverage(args.project))
+            if args.action == "import-logs":
+                return emit(platform.import_logs(args.project, args.path))
+
+        if args.group == "corpus" and args.action == "ingest":
+            return emit(platform.ingest_corpus(args.project))
 
         if args.group == "experiments":
             if args.action == "run":

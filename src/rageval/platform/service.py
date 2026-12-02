@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from rageval.platform.models import (
     ExperimentResult,
     FeedbackReport,
     SystemSpec,
+    digest,
 )
 from rageval.platform.projects import ProjectRegistry
 from rageval.platform.registry import (
@@ -24,6 +26,13 @@ from rageval.platform.registry import (
     default_root,
 )
 from rageval.platform.runner import ExperimentRunner
+from rageval.platform.scoring import (
+    ReportStore,
+    build_decision,
+    build_leaderboard,
+    build_scorecard,
+    load_rubric,
+)
 
 logger = get_logger(__name__)
 
@@ -39,6 +48,9 @@ MANIFEST: dict[str, Any] = {
         "POST /v1/experiments to run an evaluation",
         "GET /v1/experiments/{id}/feedback for actionable findings",
         "POST /v1/compare to diff two experiment ids",
+        "GET /v1/experiments/{id}/scorecard for rubric scoring",
+        "GET /v1/leaderboard to rank candidates",
+        "POST /v1/decide for a deterministic winner or tie",
     ],
     "endpoints": [
         "GET /v1/manifest",
@@ -52,6 +64,9 @@ MANIFEST: dict[str, Any] = {
         "GET /v1/experiments/{id}",
         "GET /v1/experiments/{id}/feedback",
         "POST /v1/compare",
+        "GET /v1/experiments/{id}/scorecard",
+        "GET /v1/leaderboard",
+        "POST /v1/decide",
     ],
     "error_codes": [
         "validation_error",
@@ -72,6 +87,7 @@ class IvalPlatform:
         self.datasets = DatasetRegistry(self.root)
         self.projects = ProjectRegistry(self.root)
         self.store = ExperimentStore(self.root)
+        self.reports = ReportStore(self.root)
         self.runner = ExperimentRunner(self.systems, self.datasets)
 
     @staticmethod
@@ -159,6 +175,45 @@ class IvalPlatform:
             self.store.get(baseline_id),
             self.store.get(candidate_id),
         )
+
+    def scorecard(self, experiment_id: str, rubric_path: str = "") -> dict[str, Any]:
+        result = self.store.get(experiment_id)
+        card = build_scorecard(result, load_rubric(rubric_path))
+        self.reports.save_scorecard(card)
+        return card
+
+    def leaderboard(
+        self,
+        experiment_ids: Sequence[str] | None = None,
+        rubric_path: str = "",
+    ) -> dict[str, Any]:
+        ids = (
+            list(experiment_ids)
+            if experiment_ids is not None
+            else [item["experiment_id"] for item in self.store.list()]
+        )
+        cards = [self.scorecard(experiment_id, rubric_path) for experiment_id in ids]
+        payload = build_leaderboard(cards)
+        self.reports.save_leaderboard(payload)
+        return payload
+
+    def decide(
+        self,
+        experiment_ids: Sequence[str],
+        rubric_path: str = "",
+    ) -> dict[str, Any]:
+        rubric = load_rubric(rubric_path)
+        cards: list[dict[str, Any]] = []
+        hashes: dict[str, str] = {}
+        for experiment_id in experiment_ids:
+            result = self.store.get(experiment_id)
+            cards.append(build_scorecard(result, rubric))
+            hashes[experiment_id] = digest(
+                result.model_dump_json(exclude={"generated_at", "artifacts"})
+            )
+        payload = build_decision(cards, rubric, hashes)
+        self.reports.save_decision(payload)
+        return payload
 
     def diagnose(self, experiment_id: str) -> FeedbackReport:
         result = self.store.get(experiment_id)

@@ -9,6 +9,7 @@ from fastapi import APIRouter
 from rageval.api.v1_schemas import (
     CompareRequest,
     DatasetRegisterRequest,
+    DecisionRequest,
     ExperimentRunRequest,
     SystemRegisterRequest,
 )
@@ -82,5 +83,17 @@ def create_v1_router(platform: IvalPlatform | None = None) -> APIRouter:
     @router.post("/compare")
     async def compare_experiments(request: CompareRequest) -> dict[str, Any]:
         return platform.compare(request.baseline_id, request.candidate_id).model_dump(mode="json")
+
+    @router.get("/experiments/{experiment_id}/scorecard")
+    async def scorecard(experiment_id: str) -> dict[str, Any]:
+        return platform.scorecard(experiment_id)
+
+    @router.get("/leaderboard")
+    async def leaderboard() -> dict[str, Any]:
+        return platform.leaderboard()
+
+    @router.post("/decide")
+    async def decide(request: DecisionRequest) -> dict[str, Any]:
+        return platform.decide(request.experiment_ids, request.rubric_path)
 
     return router

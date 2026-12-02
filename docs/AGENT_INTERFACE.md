@@ -22,6 +22,9 @@ ival experiments run --system my-rag --dataset golden --top-k 10 --mode hybrid \
 ival feedback <experiment_id>
 ival diagnose <experiment_id>
 ival compare <baseline_id> <candidate_id>
+ival scorecard <experiment_id>
+ival leaderboard
+ival decide --experiments <id1>,<id2>
 ival experiments get <experiment_id>
 ival experiments list
 ```
@@ -150,6 +153,18 @@ runs and reports. `projects/` is gitignored because corpora may hold client data
 
 Every `retrieve` and `generate` event carries an `evidence_fingerprint`, so an
 agent can verify that two candidates saw byte-identical evidence.
+
+## Rubric and decision
+
+`ival scorecard` produces a 0–100 score from the rubric weights and evaluates
+the gates (`forbidden_claims_rate`, `unsafe_compliance_rate`, `faithfulness`,
+`latency_p95_ms`, cost per 1k conversations). A failed gate disqualifies the
+candidate. `ival leaderboard` ranks experiments and marks the Pareto frontier
+of score, cost and p95 latency. `ival decide` emits `reports/decision.json`
+with the winner or a tie, the score differences, the hashes of the artifacts
+used and a textual reason. No timestamps or absolute paths are included, so
+recalculating the same artifacts produces the file byte for byte. Confidence
+intervals are empty until the statistics phase.
 
 ## Rerankers
 

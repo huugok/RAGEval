@@ -78,16 +78,21 @@ class GoldenCase(BaseModel):
 
     @model_validator(mode="after")
     def normalize_v2(self) -> GoldenCase:
-        if not (
+        if self.expected_behavior is None:
+            self.expected_behavior = "answer" if self.answerable else "abstain"
+        has_signal = bool(
             self.relevant_sources
             or self.relevant_keywords
             or self.relevant_chunk_ids
             or self.relevant_document_ids
             or self.gold_spans
-        ):
+        )
+        needs_signal = self.expected_behavior == "answer" and self.origin not in {
+            "imported",
+            "real",
+        }
+        if needs_signal and not has_signal:
             raise ValueError("case needs a relevance signal")
-        if self.expected_behavior is None:
-            self.expected_behavior = "answer" if self.answerable else "abstain"
         return self
 
     @property

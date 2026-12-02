@@ -12,8 +12,10 @@ ival datasets migrate --input datasets/golden/queries.jsonl --output datasets/go
 ival systems register --id my-rag --name "My RAG" --kind http \
   --config-json '{"retrieve_url":"http://host/retrieve","generate_url":"http://host/generate","api_key_env":"MY_RAG_KEY"}'
 ival systems health my-rag
-ival datasets register datasets/golden/queries.jsonl --id golden
+ival datasets register datasets/golden/v2.jsonl --id golden \
+  --corpus datasets/golden/documents
 ival experiments run --system my-rag --dataset golden --top-k 10 --mode hybrid \
+  --gold-overlap 0.6 \
   --models-json '{"llm":{"provider":"openai-compatible","model":"gpt-x"}}'
 ival feedback <experiment_id>
 ival diagnose <experiment_id>
@@ -41,10 +43,12 @@ curl -X POST localhost:8000/v1/systems -H 'Content-Type: application/json' -d '{
   "config":{"source_dir":"datasets/golden/documents","storage_backend":"memory"}}'
 
 curl -X POST localhost:8000/v1/datasets -H 'Content-Type: application/json' -d '{
-  "path":"datasets/golden/queries.jsonl","id":"gold"}'
+  "path":"datasets/golden/queries.jsonl","id":"gold",
+  "corpus":"datasets/golden/documents"}'
 
 curl -X POST localhost:8000/v1/experiments -H 'Content-Type: application/json' -d '{
-  "system_id":"local-ref","dataset_id":"gold","top_k":10,"mode":"hybrid"}'
+  "system_id":"local-ref","dataset_id":"gold","top_k":10,
+  "gold_span_overlap":0.6,"retrieval_mode":"hybrid"}'
 ```
 
 Response:
@@ -114,8 +118,18 @@ are not stable across systems.
 
 Case format **v2** extends the above with `type`, `turns`, `gold_spans`,
 `reference_answer`, `required_facts`, `forbidden_claims`, `expected_behavior`,
-`language`, `difficulty`, `origin` and `review`. v1 cases keep loading; use
-`ival datasets migrate` to convert them. A project workspace created with
+`language`, `difficulty`, `origin` and `review`. A gold span has
+`document_id`, `start`, `end` and an optional literal `text`. When `text` is
+present it is used directly; otherwise the offsets are read from the corpus
+passed with `--corpus` at registration (or `corpus` in `POST /v1/datasets`).
+Text is normalised (accents, thousands separators, `€`/`EUR`) and a chunk is
+relevant when it contains or overlaps a gold excerpt by at least
+`gold_span_overlap` (default `0.6`). That makes recall comparable between
+systems with different chunk IDs. Each case records `relevance_method`
+(`gold_spans`, `legacy_v1` or `legacy_fallback`) in the result and in a
+`relevance` trace event; cases without usable spans fall back to the v1
+keyword/source signals. v1 cases keep loading; use `ival datasets migrate` to
+convert them. A project workspace created with
 `ival projects init` contains `project.yaml`, `corpus/manifest.json` with hashes,
 `datasets/v1/{dev,test}.jsonl`, `rubric/v1.yaml` and directories for systems,
 runs and reports. `projects/` is gitignored because corpora may hold client data.

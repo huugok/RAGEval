@@ -65,6 +65,7 @@ class DatasetSpec(BaseModel):
     checksum: str
     case_count: int = 0
     description: str = ""
+    corpus_source: str = ""
     intents: tuple[str, ...] = ()
     registered_at: str = Field(default_factory=utc_now)
 
@@ -123,6 +124,7 @@ class ExperimentConfig(BaseModel):
     system_id: str
     dataset_id: str
     top_k: int = Field(default=10, ge=1, le=100)
+    gold_span_overlap: float = Field(default=0.6, ge=0.0, le=1.0)
     retrieval_mode: Literal["lexical", "semantic", "hybrid"] = "hybrid"
     reranker: Literal["none", "lexical", "cohere"] = "lexical"
     alpha: float = Field(default=0.5, ge=0.0, le=1.0)
@@ -152,6 +154,7 @@ class CaseResult(BaseModel):
     answerable: bool = True
     retrieved_ids: list[str] = Field(default_factory=list)
     relevant_ids: list[str] = Field(default_factory=list)
+    relevance_method: str = ""
     recall_at_k: float = 0.0
     precision_at_k: float = 0.0
     mrr: float = 0.0

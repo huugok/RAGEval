@@ -49,6 +49,7 @@ def create_v1_router(platform: IvalPlatform | None = None) -> APIRouter:
             name=request.name,
             version=request.version,
             description=request.description,
+            corpus=request.corpus or None,
         )
 
     @router.get("/experiments")

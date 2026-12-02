@@ -45,3 +45,8 @@ class ExperimentRunRequest(BaseModel):
 class CompareRequest(BaseModel):
     baseline_id: str
     candidate_id: str
+
+
+class DecisionRequest(BaseModel):
+    experiment_ids: list[str]
+    rubric_path: str = ""

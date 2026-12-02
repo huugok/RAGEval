@@ -110,6 +110,18 @@ def build_parser() -> argparse.ArgumentParser:
     compare.add_argument("baseline_id")
     compare.add_argument("candidate_id")
 
+    scorecard = sub.add_parser("scorecard", help="score one experiment with the rubric")
+    scorecard.add_argument("experiment_id")
+    scorecard.add_argument("--rubric", default="")
+
+    leaderboard = sub.add_parser("leaderboard", help="rank experiments")
+    leaderboard.add_argument("--experiments", default="", help="comma-separated ids")
+    leaderboard.add_argument("--rubric", default="")
+
+    decide = sub.add_parser("decide", help="choose a winner or declare a tie")
+    decide.add_argument("--experiments", required=True, help="comma-separated ids")
+    decide.add_argument("--rubric", default="")
+
     return parser
 
 
@@ -234,6 +246,14 @@ def main(argv: list[str] | None = None) -> int:
             return emit(
                 platform.compare(args.baseline_id, args.candidate_id).model_dump(mode="json")
             )
+        if args.group == "scorecard":
+            return emit(platform.scorecard(args.experiment_id, args.rubric))
+        if args.group == "leaderboard":
+            ids = [item for item in args.experiments.split(",") if item]
+            return emit(platform.leaderboard(ids or None, args.rubric))
+        if args.group == "decide":
+            ids = [item for item in args.experiments.split(",") if item]
+            return emit(platform.decide(ids, args.rubric))
     except PlatformException as exc:
         return emit(exc.as_dict(), 4 if isinstance(exc, NotFoundError) else 2)
     except (ValueError, json.JSONDecodeError, OSError) as exc:

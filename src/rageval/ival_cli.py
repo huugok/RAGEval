@@ -86,7 +86,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--retrieval-system", default="")
     run.add_argument("--mode", choices=["lexical", "semantic", "hybrid"], default="hybrid")
-    run.add_argument("--reranker", choices=["none", "lexical", "cohere"], default="lexical")
+    run.add_argument(
+        "--reranker",
+        choices=["none", "lexical", "cohere", "cross_encoder", "http"],
+        default="lexical",
+    )
     run.add_argument("--alpha", type=float, default=0.5)
     run.add_argument("--repetitions", type=int, default=1)
     run.add_argument(

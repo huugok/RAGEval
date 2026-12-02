@@ -161,7 +161,16 @@ class CaseResult(BaseModel):
     ndcg_at_k: float = 0.0
     faithfulness: float = 0.0
     answer_relevance: float = 0.0
+    required_facts_recall: float = 0.0
+    forbidden_claims_rate: float = 0.0
     citation_correctness: float = 0.0
+    citation_format_rate: float = 0.0
+    behavior_observed: str = ""
+    behavior_accuracy: float = 0.0
+    language: str = ""
+    answer_length: int = 0
+    tokens_in: int = 0
+    tokens_out: int = 0
     abstained: bool = False
     abstention_correct: bool = False
     latency_ms: float = 0.0

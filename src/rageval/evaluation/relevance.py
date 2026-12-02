@@ -8,8 +8,6 @@ names) do not change the judgement.
 
 from __future__ import annotations
 
-import re
-import unicodedata
 from collections.abc import Iterable, Sequence
 from difflib import SequenceMatcher
 from functools import lru_cache
@@ -17,8 +15,7 @@ from pathlib import Path
 from typing import Protocol
 
 from rageval.evaluation.datasets import GoldSpan
-
-_TOKEN = re.compile(r"[a-z0-9]+")
+from rageval.evaluation.text import normalize_text
 
 
 class RetrievedLike(Protocol):
@@ -35,19 +32,6 @@ class RetrievedLike(Protocol):
 
     @property
     def source_uri(self) -> str: ...
-
-
-def normalize_text(value: str) -> str:
-    """Reduce a passage to comparable tokens."""
-    text = value.casefold().replace("€", " eur ").replace("$", " usd ")
-    text = re.sub(r"\beuros?\b", "eur", text)
-    text = "".join(
-        character
-        for character in unicodedata.normalize("NFKD", text)
-        if not unicodedata.combining(character)
-    )
-    text = re.sub(r"(?<=\d)[.,](?=\d{3}\b)", "", text)
-    return " ".join(_TOKEN.findall(text))
 
 
 def span_overlap(gold: str, candidate: str) -> float:

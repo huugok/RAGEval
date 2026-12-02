@@ -139,7 +139,7 @@ class GroundedGenerator:
                     source_uri=document.source_uri if document else item.hit.chunk.document_id,
                     title=document.title if document else item.hit.chunk.document_id,
                     section_path=item.hit.chunk.section_path,
-                    quote=item.excerpt[:300],
+                    quote=item.excerpt,
                 )
             )
         return citations
@@ -193,15 +193,19 @@ class GroundedGenerator:
             kept_sentences.append(text)
             used_markers.update(markers)
 
+        invalid = [marker for marker in _CITATION.findall(generated) if marker not in valid_ids]
+        issues = ["invalid_citation_format"] if invalid else []
         if not kept_sentences:
+            # A malformed citation is a formatting defect, not an abstention:
+            # the generated text is kept so scoring can measure it separately.
             return Answer(
                 query=query,
-                text=_ABSTENTION_TEXT["insufficient_evidence"],
+                text=generated or result.text,
                 confidence=confidence,
-                abstained=True,
-                abstention_reason="insufficient_evidence",
+                citation_issues=issues or ["missing_citation"],
                 evidence=list(evidence),
                 latency_ms=latency_ms,
+                cost_usd=result.cost_usd,
                 provider=self.provider.name,
             )
 
@@ -209,6 +213,7 @@ class GroundedGenerator:
             query=query,
             text=" ".join(kept_sentences),
             citations=self._citations(used_markers, evidence),
+            citation_issues=issues,
             confidence=confidence,
             evidence=list(evidence),
             latency_ms=latency_ms,

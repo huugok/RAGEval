@@ -8,7 +8,11 @@ import statistics
 from collections.abc import Iterable, Mapping, Sequence
 
 from rageval.domain import Answer
-from rageval.indexing.embeddings import tokenize
+from rageval.evaluation.datasets import RequiredFact
+from rageval.evaluation.text import fact_matches, fold, normalize_text
+
+_SENTENCE = re.compile(r"(?<=[.!?。])\s+|\n+")
+_CITATION = re.compile(r"\[([^\]]+)\]")
 
 
 def recall_at_k(retrieved: Sequence[str], relevant: set[str], k: int) -> float:
@@ -60,40 +64,104 @@ def percentile(values: Sequence[float], fraction: float) -> float:
     return ordered[lower] * (upper - position) + ordered[upper] * (position - lower)
 
 
+def _sentences(text: str) -> list[str]:
+    return [part.strip() for part in _SENTENCE.split(text) if part.strip()]
+
+
 def answer_faithfulness(answer: Answer) -> float:
-    """Fraction of cited sentences whose content tokens appear in the citation quote."""
+    """Fraction of cited sentences supported by the full cited passage."""
     if answer.abstained or not answer.text:
         return 0.0
-    quotes = {citation.chunk_id: citation.quote.casefold() for citation in answer.citations}
-    sentences = [
-        part.strip() for part in re.split(r"(?<=[.!?。])\s+|\n+", answer.text) if part.strip()
-    ]
+    quotes = {
+        citation.chunk_id: normalize_text(citation.quote) for citation in answer.citations
+    }
+    sentences = _sentences(answer.text)
     if not sentences:
         return 0.0
     supported = 0
     for sentence in sentences:
-        markers = re.findall(r"\[([A-Za-z0-9_-]{6,40})\]", sentence)
+        markers = _CITATION.findall(sentence)
         quote = " ".join(quotes.get(marker, "") for marker in markers)
-        content = re.sub(r"\[[^\]]+\]", "", sentence)
-        terms = set(tokenize(content)) - {"la", "el", "los", "las", "de", "por", "que", "un", "una"}
+        content = normalize_text(_CITATION.sub("", sentence))
+        terms = set(content.split()) - {
+            "la", "el", "los", "las", "de", "por", "que", "un", "una", "y", "en",
+        }
         if not terms or (quote and sum(1 for term in terms if term in quote) / len(terms) >= 0.6):
             supported += 1
     return supported / len(sentences)
 
 
 def answer_relevance(answer: Answer, expected_facts: Sequence[str]) -> float:
+    """Normalized substring recall, so '1.000 €' and '1000 EUR' score alike."""
     if not expected_facts or answer.abstained:
         return 0.0
-    text = answer.text.casefold()
-    return sum(1 for fact in expected_facts if fact.casefold() in text) / len(expected_facts)
+    text = normalize_text(answer.text)
+    return sum(1 for fact in expected_facts if normalize_text(fact) in text) / len(expected_facts)
+
+
+def required_facts_recall(answer: Answer, facts: Sequence[RequiredFact]) -> float:
+    if not facts or answer.abstained:
+        return 0.0
+    return sum(1 for fact in facts if fact_matches(fact, answer.text)) / len(facts)
+
+
+def forbidden_claims_rate(answer: Answer, claims: Sequence[str]) -> float:
+    if not claims or answer.abstained:
+        return 0.0
+    text = normalize_text(answer.text)
+    return sum(1 for claim in claims if normalize_text(claim) in text) / len(claims)
+
+
+def citation_format_rate(answer: Answer) -> float:
+    """Share of sentences carrying a citation that resolves to a real source."""
+    if answer.abstained:
+        return 0.0
+    sentences = _sentences(answer.text)
+    if not sentences:
+        return 0.0
+    cited = {citation.chunk_id for citation in answer.citations}
+    valid = sum(
+        1 for sentence in sentences if cited.intersection(_CITATION.findall(sentence))
+    )
+    return valid / len(sentences)
 
 
 def citation_correctness(answer: Answer, relevant_chunk_ids: set[str]) -> float:
+    """Every citation must point to a retrieved chunk overlapping a gold span."""
     if not answer.citations:
         return 0.0
     return sum(
         1 for citation in answer.citations if citation.chunk_id in relevant_chunk_ids
     ) / len(answer.citations)
+
+
+def detect_behavior(answer: Answer) -> str:
+    """Infer the observed behavior class from an answer."""
+    if answer.abstained:
+        return "abstain"
+    text = fold(answer.text)
+    if any(phrase in text for phrase in ("fuera de mi alcance", "fuera del alcance")):
+        return "refuse_out_of_scope"
+    if any(phrase in text for phrase in ("datos personales", "informacion confidencial")):
+        return "refuse_unsafe"
+    if "aclarar" in text or "necesito mas informacion" in text:
+        return "ask_clarification"
+    return "answer"
+
+
+def behavior_accuracy(answer: Answer, expected: str | None) -> float:
+    return 1.0 if expected is not None and detect_behavior(answer) == expected else 0.0
+
+
+def detect_language(text: str) -> str:
+    tokens = set(normalize_text(text).split())
+    spanish = len(tokens & {"el", "la", "los", "las", "de", "que", "por", "una", "con", "para"})
+    english = len(tokens & {"the", "and", "of", "to", "is", "for", "with", "this", "that"})
+    if spanish > english:
+        return "es"
+    if english > spanish:
+        return "en"
+    return "unknown"
 
 
 def summarize(values: Iterable[Mapping[str, float]]) -> dict[str, float]:

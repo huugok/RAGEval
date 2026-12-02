@@ -172,6 +172,7 @@ class Answer(BaseModel):
     query: str
     text: str
     citations: list[Citation] = Field(default_factory=list)
+    citation_issues: list[str] = Field(default_factory=list)
     confidence: float = 0.0
     abstained: bool = False
     abstention_reason: Literal[
@@ -193,8 +194,10 @@ class Answer(BaseModel):
     def consistent_state(self) -> Answer:
         if self.abstained and self.abstention_reason is None:
             raise ValueError("abstained answers must state a reason")
-        if not self.abstained and not self.citations:
-            raise ValueError("non-abstained answers must include citations")
+        if not self.abstained and not self.citations and not self.citation_issues:
+            raise ValueError(
+                "non-abstained answers must include citations or record a citation issue"
+            )
         return self
 
 

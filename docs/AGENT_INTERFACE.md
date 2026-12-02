@@ -134,6 +134,18 @@ convert them. A project workspace created with
 `datasets/v1/{dev,test}.jsonl`, `rubric/v1.yaml` and directories for systems,
 runs and reports. `projects/` is gitignored because corpora may hold client data.
 
+## Answer scoring
+
+Answer metrics are deterministic: text is normalised before comparison
+(accents, thousands separators, `€`/`EUR`, units and dates), and typed facts
+(`amount`, `date`, `duration`, `text`) have their own comparators. Each case
+reports `required_facts_recall`, `forbidden_claims_rate` (must be `0.0`),
+`citation_correctness`, `citation_format_rate`, `behavior_accuracy`,
+`language`, `answer_length`, p50/p95 latency and token/cost totals per layer.
+Faithfulness checks the full cited passage. A malformed citation is a
+`citation_issues` entry on a non-abstained answer, so a formatting defect is
+not silently converted into an abstention.
+
 ## Feedback contract
 
 Findings use stable codes such as `low_recall`, `poor_ranking`,

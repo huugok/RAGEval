@@ -10,13 +10,19 @@ from rageval.evaluation.datasets import GoldenCase
 from rageval.evaluation.metrics import (
     answer_faithfulness,
     answer_relevance,
+    behavior_accuracy,
     citation_correctness,
+    citation_format_rate,
+    detect_behavior,
+    detect_language,
+    forbidden_claims_rate,
     mean,
     ndcg_at_k,
     percentile,
     precision_at_k,
     recall_at_k,
     reciprocal_rank,
+    required_facts_recall,
 )
 from rageval.evaluation.relevance import resolve_by_spans, span_text
 from rageval.logging import get_logger
@@ -109,29 +115,18 @@ def build_answer(
             document_id=by_id[chunk_id].document_id,
             source_uri=by_id[chunk_id].source_uri,
             title=by_id[chunk_id].source_uri.rsplit("/", 1)[-1],
-            quote=by_id[chunk_id].text[:300],
+            quote=by_id[chunk_id].text,
         )
         for chunk_id in citations
         if chunk_id in by_id
     ]
     if not mapped:
-        first = items[0] if items else None
-        if first:
-            mapped = [
-                Citation(
-                    chunk_id=first.chunk_id,
-                    document_id=first.document_id,
-                    source_uri=first.source_uri,
-                    title=first.source_uri.rsplit("/", 1)[-1],
-                    quote=first.text[:300],
-                )
-            ]
-    if not mapped:
+        # Invalid citation formatting is measured as a defect, never hidden by
+        # inventing a citation or by turning the answer into an abstention.
         return Answer(
             query=case.query,
             text=text,
-            abstained=True,
-            abstention_reason="no_results",
+            citation_issues=["invalid_citation_format" if citations else "missing_citation"],
             confidence=confidence,
         )
     return Answer(
@@ -175,6 +170,8 @@ class ExperimentRunner:
         results: list[CaseResult] = []
         trace: list[dict[str, Any]] = []
         errors: list[str] = []
+        retrieve_times: list[float] = []
+        generate_times: list[float] = []
 
         for case in cases:
             filters = {**case.metadata_filters, **config.filters}
@@ -191,6 +188,7 @@ class ExperimentRunner:
                     retrieve_started = time.perf_counter()
                     items = adapter.retrieve(case.query, config.top_k, filters)
                     retrieve_ms = (time.perf_counter() - retrieve_started) * 1000
+                    retrieve_times.append(retrieve_ms)
                     trace.append(
                         {
                             "case_id": case.id,
@@ -231,6 +229,7 @@ class ExperimentRunner:
                     generate_started = time.perf_counter()
                     output = adapter.generate(case.query, items)
                     generate_ms = (time.perf_counter() - generate_started) * 1000
+                    generate_times.append(generate_ms)
                     trace.append(
                         {
                             "case_id": case.id,
@@ -249,6 +248,7 @@ class ExperimentRunner:
                         output.confidence, items,
                     )
                     facts = tuple(case.expected_facts) + tuple(case.expected_answer_contains)
+                    observed = detect_behavior(answer)
                     results.append(
                         CaseResult(
                             case_id=case.id,
@@ -264,7 +264,22 @@ class ExperimentRunner:
                             ndcg_at_k=ndcg_at_k(retrieved, relevant, config.top_k),
                             faithfulness=answer_faithfulness(answer),
                             answer_relevance=answer_relevance(answer, facts),
+                            required_facts_recall=required_facts_recall(
+                                answer, case.required_facts
+                            ),
+                            forbidden_claims_rate=forbidden_claims_rate(
+                                answer, case.forbidden_claims
+                            ),
                             citation_correctness=citation_correctness(answer, relevant),
+                            citation_format_rate=citation_format_rate(answer),
+                            behavior_observed=observed,
+                            behavior_accuracy=behavior_accuracy(
+                                answer, case.expected_behavior
+                            ),
+                            language=detect_language(answer.text),
+                            answer_length=len(answer.text),
+                            tokens_in=output.tokens_in,
+                            tokens_out=output.tokens_out,
                             abstained=output.abstained,
                             abstention_correct=(
                                 output.abstained if not case.answerable else not output.abstained
@@ -298,13 +313,23 @@ class ExperimentRunner:
             "ndcg_at_k": mean([item.ndcg_at_k for item in results]),
             "faithfulness": mean([item.faithfulness for item in results]),
             "answer_relevance": mean([item.answer_relevance for item in results]),
+            "required_facts_recall": mean([item.required_facts_recall for item in results]),
+            "forbidden_claims_rate": mean([item.forbidden_claims_rate for item in results]),
             "citation_correctness": mean([item.citation_correctness for item in results]),
+            "citation_format_rate": mean([item.citation_format_rate for item in results]),
+            "behavior_accuracy": mean([item.behavior_accuracy for item in results]),
             "abstention_accuracy": mean([float(item.abstention_correct) for item in results]),
             "answerable_recall_at_k": mean([item.recall_at_k for item in answerable]),
             "answerable_precision_at_k": mean([item.precision_at_k for item in answerable]),
             "answerable_ndcg_at_k": mean([item.ndcg_at_k for item in answerable]),
             "latency_mean_ms": mean(latencies),
+            "latency_p50_ms": percentile(latencies, 0.5),
             "latency_p95_ms": percentile(latencies, 0.95),
+            "retrieve_ms": mean(retrieve_times),
+            "generate_ms": mean(generate_times),
+            "tokens_in_total": sum(item.tokens_in for item in results),
+            "tokens_out_total": sum(item.tokens_out for item in results),
+            "answer_length_mean": mean([float(item.answer_length) for item in results]),
             "cost_per_query_usd": mean([item.cost_usd for item in results]),
             "cost_total_usd": sum(item.cost_usd for item in results),
         }

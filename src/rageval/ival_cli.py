@@ -14,7 +14,7 @@ from rageval.config import Settings, get_settings
 from rageval.evaluation.datasets import GoldenDataset
 from rageval.logging import configure_logging
 from rageval.platform.errors import NotFoundError, PlatformException
-from rageval.platform.models import ExperimentConfig, ModelsConfig, SystemSpec
+from rageval.platform.models import ExperimentConfig, ModelsConfig, ModelSpec, SystemSpec
 from rageval.platform.service import IvalPlatform
 
 
@@ -85,6 +85,11 @@ def build_parser() -> argparse.ArgumentParser:
     synthesize.add_argument("--seed", type=int, default=-1)
     synthesize.add_argument("--dry-run", action="store_true")
     synthesize.add_argument("--max-cost-usd", type=float, default=0.0)
+    synthesize.add_argument(
+        "--generator-json",
+        default="",
+        help="Optional ModelSpec JSON to synthesize cases with an LLM",
+    )
     validate = data_sub.add_parser("validate", help="validate candidates against the corpus")
     validate.add_argument("project")
     review = data_sub.add_parser("review", help="list pending cases or record review decisions")
@@ -170,6 +175,14 @@ def build_parser() -> argparse.ArgumentParser:
     judge_calibrate.add_argument("--project", required=True)
     judge_calibrate.add_argument("--labels", required=True)
 
+    sweep = sub.add_parser("sweep", help="benchmark a matrix of model configurations")
+    sweep.add_argument("--matrix", required=True, help="YAML or JSON sweep matrix path")
+    sweep.add_argument("--project", default="")
+    sweep.add_argument("--split", choices=["dev", "test"], default=None)
+    sweep.add_argument("--dry-run", action="store_true")
+    sweep.add_argument("--max-cost-usd", type=float, default=0.0)
+    sweep.add_argument("--run-judge", action="store_true")
+
     return parser
 
 
@@ -253,6 +266,11 @@ def main(argv: list[str] | None = None) -> int:
                     }
                 )
             if args.action == "synthesize":
+                generator = (
+                    ModelSpec.model_validate_json(args.generator_json)
+                    if args.generator_json
+                    else None
+                )
                 return emit(
                     platform.synthesize_dataset(
                         args.project,
@@ -260,6 +278,7 @@ def main(argv: list[str] | None = None) -> int:
                         seed=args.seed if args.seed >= 0 else None,
                         dry_run=args.dry_run,
                         max_cost_usd=args.max_cost_usd,
+                        generator=generator,
                     )
                 )
             if args.action == "validate":
@@ -342,6 +361,17 @@ def main(argv: list[str] | None = None) -> int:
                 return emit(platform.judge_experiment(args.experiment_id, args.project))
             if args.action == "calibrate":
                 return emit(platform.calibrate_judge(args.experiment_id, args.project, args.labels))
+        if args.group == "sweep":
+            return emit(
+                platform.run_sweep(
+                    args.matrix,
+                    project_id=args.project,
+                    split=args.split,
+                    dry_run=args.dry_run,
+                    max_cost_usd=args.max_cost_usd,
+                    run_judge=args.run_judge,
+                )
+            )
     except PlatformException as exc:
         return emit(exc.as_dict(), 4 if isinstance(exc, NotFoundError) else 2)
     except (ValueError, json.JSONDecodeError, OSError) as exc:

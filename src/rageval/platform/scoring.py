@@ -13,6 +13,7 @@ from rageval.platform.errors import NotFoundError
 from rageval.platform.models import ExperimentResult, digest
 from rageval.platform.projects import DEFAULT_RUBRIC
 from rageval.platform.registry import atomic_write, read_json
+from rageval.platform.stats import bootstrap_ci
 
 METRIC_ALIASES: dict[str, tuple[str, ...]] = {
     "answer_correctness": (
@@ -150,6 +151,23 @@ def build_scorecard(
             "available": value is not None,
             "passed": passed,
         }
+    confidence_intervals: dict[str, dict[str, float]] = {}
+    if len(result.cases) >= 2:
+        ci_series: dict[str, list[float]] = {
+            "recall_at_k": [c.recall_at_k for c in result.cases],
+            "ndcg_at_k": [c.ndcg_at_k for c in result.cases],
+            "faithfulness": [c.faithfulness for c in result.cases],
+            "answer_correctness": [
+                c.required_facts_recall if c.required_fact_count else c.answer_relevance
+                for c in result.cases
+            ],
+            "latency_ms": [c.latency_ms for c in result.cases],
+            "cost_usd": [c.cost_usd for c in result.cases],
+        }
+        confidence_intervals = {
+            name: bootstrap_ci(series, seed=7)
+            for name, series in sorted(ci_series.items())
+        }
     return {
         "experiment_id": result.experiment_id,
         "config_hash": digest(result.config.model_dump_json()),
@@ -168,7 +186,7 @@ def build_scorecard(
             and not result.errors
             and all(item["passed"] for item in gates.values())
         ),
-        "confidence_intervals": {},
+        "confidence_intervals": confidence_intervals,
         "judge": (
             {
                 "status": judge_report.get("reliability", {}).get("status", "uncalibrated"),
@@ -285,12 +303,17 @@ def build_decision(
         }
         for card in close
     }
+    decision_cis = {
+        card["experiment_id"]: card["confidence_intervals"]
+        for card in close
+        if card.get("confidence_intervals")
+    }
     payload: dict[str, Any] = {
         "decision": "tie" if len(close) > 1 else "winner",
         "winner": close[0]["experiment_id"] if len(close) == 1 else None,
         "candidates": [card["experiment_id"] for card in close],
         "differences": differences,
-        "confidence_intervals": {},
+        "confidence_intervals": decision_cis,
         "min_effect": rubric.min_effect,
         "min_effect_points": round(rubric.min_effect * 100, 4),
         "rubric_hash": rubric_hash(rubric),

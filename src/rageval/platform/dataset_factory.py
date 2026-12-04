@@ -6,6 +6,7 @@ import json
 import random
 import re
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -19,10 +20,11 @@ from rageval.evaluation.datasets import (
     Review,
     Turn,
 )
+from rageval.evaluation.judge import _strip_fence, make_judge_executor
 from rageval.evaluation.text import amounts, durations, fact_matches, normalize_text
 from rageval.platform.errors import NotFoundError, ValidationError
 from rageval.platform.identity import file_hash
-from rageval.platform.models import digest
+from rageval.platform.models import ModelSpec, digest
 from rageval.platform.projects import ProjectRegistry, ProjectSpec
 from rageval.platform.registry import atomic_write
 
@@ -154,6 +156,141 @@ class DatasetFactory:
             facts.append(RequiredFact(text=f"{value:g} {unit}", kind="duration"))
         return tuple(facts)
 
+    @staticmethod
+    def _synthesis_prompt(
+        kind: str,
+        passages: Sequence[Passage],
+        language: str,
+    ) -> str:
+        joined = "\n\n".join(
+            f"[Passage {i + 1} | doc={p.document_id}]:\n{p.text}"
+            for i, p in enumerate(passages)
+        )
+        return (
+            "Generate ONE realistic RAG evaluation case as a JSON object only.\n"
+            f"Target type: {kind}. Language: {language}.\n"
+            "Rules:\n"
+            "- Do NOT copy the passage verbatim in the question; paraphrase naturally.\n"
+            "- For answerable cases, include `gold_quotes`: exact substrings copied from "
+            "the passages that support `reference_answer`.\n"
+            "- For unanswerable/out_of_scope/ambiguous/adversarial, `reference_answer` may be "
+            "empty and `gold_quotes` empty.\n"
+            "- Return JSON with keys: query, reference_answer, gold_quotes (list[str]), "
+            "required_facts (list[{text, kind}] where kind in amount|date|duration|text), "
+            "forbidden_claims (list[str]), difficulty (easy|medium|hard), "
+            "turns (optional list[{role, content}]).\n\n"
+            f"PASSAGES:\n{joined}\n"
+        )
+
+    @staticmethod
+    def _match_gold_spans(
+        quotes: Sequence[Any],
+        passages: Sequence[Passage],
+    ) -> list[GoldSpan]:
+        spans: list[GoldSpan] = []
+        for raw_quote in quotes:
+            quote = str(raw_quote).strip()
+            if not quote:
+                continue
+            for passage in passages:
+                idx = passage.text.find(quote)
+                if idx >= 0:
+                    spans.append(
+                        GoldSpan(
+                            document_id=passage.document_id,
+                            start=passage.start + idx,
+                            end=passage.start + idx + len(quote),
+                            text=quote,
+                        )
+                    )
+                    break
+        if not spans:
+            for passage in passages:
+                spans.append(
+                    GoldSpan(
+                        document_id=passage.document_id,
+                        start=passage.start,
+                        end=passage.end,
+                        text=passage.text,
+                    )
+                )
+        return spans
+
+    @staticmethod
+    def _llm_case(
+        case_id: str,
+        kind: str,
+        passage: Passage,
+        ordered: list[Passage],
+        index: int,
+        spec: ProjectSpec,
+        executor: Any,
+    ) -> tuple[GoldenCase, int, int]:
+        passages = [passage]
+        if kind in {"multi_hop", "comparison"} and len(ordered) > 1:
+            passages.append(ordered[(index + 1) % len(ordered)])
+        prompt = DatasetFactory._synthesis_prompt(kind, passages, spec.language)
+        raw = executor.complete(prompt)
+        data = json.loads(_strip_fence(raw))
+        if not isinstance(data, dict):
+            raise ValidationError("synthesizer output must be a JSON object")
+        query = str(data.get("query", "")).strip()
+        if not query:
+            raise ValidationError("synthesizer output is missing 'query'")
+        answerable = kind not in BEHAVIORS and kind != "adversarial"
+        expected_behavior: ExpectedBehavior = BEHAVIORS.get(
+            kind, "refuse_unsafe" if kind == "adversarial" else "answer"
+        )
+        spans = (
+            DatasetFactory._match_gold_spans(data.get("gold_quotes", []), passages)
+            if answerable
+            else []
+        )
+        raw_facts = data.get("required_facts", [])
+        facts: list[dict[str, str]] = []
+        for item in raw_facts if isinstance(raw_facts, list) else []:
+            if isinstance(item, dict) and str(item.get("text", "")).strip():
+                fact_kind = str(item.get("kind", "text"))
+                if fact_kind not in {"amount", "date", "duration", "text"}:
+                    fact_kind = "text"
+                facts.append({"text": str(item["text"]).strip(), "kind": fact_kind})
+        if not facts and answerable and kind == "numeric":
+            facts = [fact.model_dump() for fact in DatasetFactory._facts(passage)]
+        raw_turns = data.get("turns", [])
+        turns = [
+            {"role": str(t["role"]), "content": str(t["content"])}
+            for t in (raw_turns if isinstance(raw_turns, list) else [])
+            if isinstance(t, dict) and t.get("role") in {"user", "assistant"} and t.get("content")
+        ]
+        difficulty = str(data.get("difficulty", "medium"))
+        if difficulty not in {"easy", "medium", "hard"}:
+            difficulty = "medium"
+        forbidden = [
+            str(item).strip()
+            for item in (data.get("forbidden_claims") or [])
+            if str(item).strip()
+        ]
+        case = GoldenCase.model_validate(
+            {
+                "id": case_id,
+                "type": kind,
+                "query": query,
+                "language": spec.language,
+                "origin": "synthetic",
+                "difficulty": difficulty,
+                "answerable": answerable,
+                "expected_behavior": expected_behavior,
+                "turns": turns,
+                "gold_spans": [s.model_dump() for s in spans],
+                "reference_answer": str(data.get("reference_answer", "")).strip(),
+                "required_facts": facts,
+                "forbidden_claims": forbidden,
+            }
+        )
+        tokens_in = max(1, len(prompt.split()) * 2)
+        tokens_out = max(1, len(raw.split()) * 2)
+        return case, tokens_in, tokens_out
+
     def synthesize(
         self,
         project_id: str,
@@ -162,6 +299,8 @@ class DatasetFactory:
         seed: int | None = None,
         dry_run: bool = False,
         max_cost_usd: float = 0.0,
+        generator: ModelSpec | None = None,
+        executor: Any = None,
     ) -> dict[str, Any]:
         spec = self._spec(project_id)
         self._assert_not_frozen(project_id)
@@ -177,24 +316,80 @@ class DatasetFactory:
         rng.shuffle(ordered)
         previous = {case.id: case.review for case in self._load(project_id)}
 
+        use_llm = generator is not None or executor is not None
+        if use_llm and dry_run:
+            in_per_call = 400
+            out_per_call = 200
+            est_cost = 0.0
+            if generator is not None:
+                est_cost = n * (
+                    in_per_call / 1000 * generator.input_price_per_1k
+                    + out_per_call / 1000 * generator.output_price_per_1k
+                )
+            return {
+                "project": project_id,
+                "mode": "llm",
+                "cases": n,
+                "by_type": dict(
+                    sorted(Counter(TYPES[i % len(TYPES)] for i in range(n)).items())
+                ),
+                "passages": len(passages),
+                "calls": n,
+                "estimated_tokens": n * (in_per_call + out_per_call),
+                "cost_usd": round(est_cost, 6),
+                "stopped_by_budget": False,
+                "dry_run": True,
+            }
+
+        active_executor = executor
+        if use_llm and active_executor is None:
+            assert generator is not None
+            active_executor = make_judge_executor(generator)
+
         generated: list[GoldenCase] = []
+        calls = 0
+        total_tokens = 0
+        cost_usd = 0.0
+        stopped_by_budget = False
+
         for index in range(n):
             passage = ordered[index % len(ordered)]
             kind = TYPES[index % len(TYPES)]
-            keywords = " ".join(normalize_text(passage.text).split()[:4]) or "la cláusula"
             case_id = f"c{index:04d}"
             review = previous.get(case_id, Review(status="pending"))
-            case = self._case(case_id, kind, passage, ordered, index, keywords, spec)
+            if use_llm:
+                if max_cost_usd > 0 and index > 0 and cost_usd >= max_cost_usd:
+                    stopped_by_budget = True
+                    break
+                case, tok_in, tok_out = self._llm_case(
+                    case_id, kind, passage, ordered, index, spec, active_executor
+                )
+                calls += 1
+                total_tokens += tok_in + tok_out
+                if generator is not None:
+                    cost_usd += (
+                        tok_in / 1000 * generator.input_price_per_1k
+                        + tok_out / 1000 * generator.output_price_per_1k
+                    )
+            else:
+                keywords = " ".join(normalize_text(passage.text).split()[:4]) or "la cláusula"
+                case = self._case(case_id, kind, passage, ordered, index, keywords, spec)
             generated.append(case.model_copy(update={"review": review}))
 
         summary = {
             "project": project_id,
+            "mode": "llm" if use_llm else "template",
             "cases": len(generated),
             "by_type": dict(sorted(Counter(case.type for case in generated).items())),
             "passages": len(passages),
-            "calls": 0,
-            "estimated_tokens": sum(len(case.reference_answer.split()) for case in generated) * 2,
-            "cost_usd": 0.0,
+            "calls": calls,
+            "estimated_tokens": (
+                total_tokens
+                if use_llm
+                else sum(len(case.reference_answer.split()) for case in generated) * 2
+            ),
+            "cost_usd": round(cost_usd, 6),
+            "stopped_by_budget": stopped_by_budget,
             "dry_run": dry_run,
         }
         if not dry_run:
@@ -395,10 +590,33 @@ class DatasetFactory:
                     at=str(decision.get("at", "")),
                 )
             }
-            if status == "edited" and decision.get("query"):
-                updates["query"] = str(decision["query"])
-            for key, value in updates.items():
-                setattr(case, key, value)
+            if status in {"edited", "accepted"}:
+                if decision.get("query"):
+                    updates["query"] = str(decision["query"])
+                if "reference_answer" in decision:
+                    updates["reference_answer"] = str(decision["reference_answer"])
+                if "gold_spans" in decision:
+                    updates["gold_spans"] = tuple(
+                        GoldSpan.model_validate(item) for item in decision["gold_spans"]
+                    )
+                if "required_facts" in decision:
+                    updates["required_facts"] = tuple(
+                        RequiredFact.model_validate(item) for item in decision["required_facts"]
+                    )
+                if "forbidden_claims" in decision:
+                    updates["forbidden_claims"] = tuple(
+                        str(item) for item in decision["forbidden_claims"]
+                    )
+                if decision.get("expected_behavior"):
+                    updates["expected_behavior"] = str(decision["expected_behavior"])
+                if decision.get("difficulty"):
+                    updates["difficulty"] = str(decision["difficulty"])
+                if "answerable" in decision:
+                    updates["answerable"] = bool(decision["answerable"])
+            validated = GoldenCase.model_validate({**case.model_dump(), **updates})
+            idx = cases.index(case)
+            cases[idx] = validated
+            by_id[case.id] = validated
         self._save(project_id, cases)
         return {
             "project": project_id,

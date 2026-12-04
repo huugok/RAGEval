@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from rageval.evaluation.judge import (
     CalibrationLabel,
@@ -23,6 +23,7 @@ from rageval.platform.models import (
     ExperimentConfig,
     ExperimentResult,
     FeedbackReport,
+    ModelSpec,
     SystemSpec,
     digest,
 )
@@ -41,6 +42,7 @@ from rageval.platform.scoring import (
     build_scorecard,
     load_rubric,
 )
+from rageval.platform.sweep import SweepMatrix, load_sweep_matrix, run_sweep
 
 logger = get_logger(__name__)
 
@@ -51,15 +53,19 @@ MANIFEST: dict[str, Any] = {
     "schema_version": "1.0",
     "interfaces": ["cli", "http"],
     "workflow": [
+        "ival projects init <id> --corpus <dir> --language <lang> to create a project",
+        "ival datasets synthesize <project> --n 150 --generator-json <model> (or template)",
+        "ival datasets validate <project> && ival datasets review <project>",
+        "ival datasets freeze <project> --split 60/40 --seed 7 to lock dev/test",
         "POST /v1/systems (or `ival systems register`) to register a RAG system",
-        "POST /v1/datasets (or `ival datasets register`) to register a dataset",
-        "POST /v1/experiments to run an evaluation",
+        "`ival sweep --matrix candidates.yaml --project <project> --split dev` to benchmark models",
+        "POST /v1/experiments to run a single evaluation",
         "GET /v1/experiments/{id}/feedback for actionable findings",
-        "POST /v1/compare to diff two experiment ids",
-        "GET /v1/experiments/{id}/scorecard for rubric scoring",
-        "GET /v1/leaderboard to rank candidates",
+        "POST /v1/compare to diff two experiment ids with paired bootstrap",
+        "GET /v1/experiments/{id}/scorecard for rubric scoring + 95% CIs",
+        "GET /v1/leaderboard to rank candidates on quality/cost/latency Pareto",
         "POST /v1/decide for a deterministic winner or tie",
-        "POST /v1/judge/{id} to evaluate answers with the configured LLM judge",
+        "POST /v1/judge/{id} to evaluate answers with the configured LLM judge/panel",
         "GET /v1/experiments/{id}/judge for cached pointwise verdicts",
         "`ival judge calibrate` to measure agreement with human labels",
     ],
@@ -179,9 +185,15 @@ class IvalPlatform:
         seed: int | None = None,
         dry_run: bool = False,
         max_cost_usd: float = 0.0,
+        generator: ModelSpec | None = None,
     ) -> dict[str, Any]:
         return self.dataset_factory.synthesize(
-            project_id, n, seed=seed, dry_run=dry_run, max_cost_usd=max_cost_usd
+            project_id,
+            n,
+            seed=seed,
+            dry_run=dry_run,
+            max_cost_usd=max_cost_usd,
+            generator=generator,
         )
 
     def validate_dataset(self, project_id: str) -> dict[str, Any]:
@@ -245,10 +257,10 @@ class IvalPlatform:
         if project_id:
             self.projects.get(project_id)
         result = self.store.get(experiment_id)
-        if result.config.models.judge.provider == "disabled":
+        if not result.config.models.effective_judges:
             raise ValidationError(
                 "this experiment has no judge configured",
-                "rerun it with a models.judge configuration",
+                "rerun it with a models.judge or models.judges configuration",
             )
         dataset = self.datasets.load_cases(result.config.dataset_id)
         report = evaluate_experiment(self.root, result, dataset)
@@ -404,6 +416,32 @@ class IvalPlatform:
         payload = build_decision(cards, rubric, hashes)
         self.reports.save_decision(payload)
         return payload
+
+    def run_sweep(
+        self,
+        matrix: SweepMatrix | str | Path,
+        *,
+        project_id: str = "",
+        split: Literal["dev", "test"] | None = None,
+        dry_run: bool = False,
+        max_cost_usd: float = 0.0,
+        run_judge: bool = False,
+    ) -> dict[str, Any]:
+        loaded = matrix if isinstance(matrix, SweepMatrix) else load_sweep_matrix(matrix)
+        updates: dict[str, Any] = {}
+        if project_id:
+            updates["project_id"] = project_id
+        if split is not None:
+            updates["split"] = split
+        if updates:
+            loaded = loaded.model_copy(update=updates)
+        return run_sweep(
+            self,
+            loaded,
+            dry_run=dry_run,
+            max_cost_usd=max_cost_usd,
+            run_judge=run_judge,
+        )
 
     def diagnose(self, experiment_id: str) -> FeedbackReport:
         result = self.store.get(experiment_id)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import statistics
 import subprocess
 import time
 from collections.abc import Sequence
@@ -83,7 +84,7 @@ class OpenAICompatibleJudgeExecutor:
         endpoint = (
             base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
         )
-        request = {
+        request: dict[str, Any] = {
             "model": self.spec.model,
             "messages": [
                 {
@@ -92,10 +93,22 @@ class OpenAICompatibleJudgeExecutor:
                 },
                 {"role": "user", "content": prompt},
             ],
-            "temperature": 0,
             "max_tokens": self.spec.max_tokens or 1200,
             "response_format": {"type": "json_object"},
         }
+        if self.spec.parameters.get("temperature", 0) is not None:
+            request["temperature"] = 0
+        for key, value in self.spec.parameters.items():
+            if key in {"model", "messages", "temperature", "max_tokens", "response_format"}:
+                continue
+            if (
+                key == "effort"
+                and "reasoning_effort" not in self.spec.parameters
+                and "reasoning" not in self.spec.parameters
+            ):
+                request["reasoning_effort"] = value
+            else:
+                request[key] = value
         if self.client is not None:
             response = self.client.post(
                 endpoint, headers=headers, json=request, timeout=self.timeout
@@ -137,6 +150,9 @@ class ClaudeCLIJudgeExecutor:
         ]
         if self.spec.model and self.spec.model not in {"default", "subscription"}:
             command.extend(["--model", self.spec.model])
+        effort = self.spec.parameters.get("effort")
+        if effort is not None and str(effort).strip():
+            command.extend(["--effort", str(effort).strip()])
         completed = cast(
             subprocess.CompletedProcess[str],
             self.run(
@@ -320,52 +336,170 @@ class JudgeService:
         return verdict
 
 
+def _judge_spec_hash(spec: ModelSpec) -> str:
+    prompt_hash = digest(spec.prompt_template or DEFAULT_JUDGE_PROMPT)
+    return digest(f"{JUDGE_PROMPT_VERSION}|{spec.fingerprint}|{prompt_hash}")
+
+
+def _aggregate_panel_verdicts(
+    judge_hash: str,
+    panel_runs: list[tuple[ModelSpec, list[JudgeVerdict]]],
+) -> tuple[list[JudgeVerdict], dict[str, Any]]:
+    """Aggregate multiple judges' verdicts per (case_id, repetition) by median."""
+    grouped: dict[tuple[str, int], list[JudgeVerdict]] = {}
+    for _, judge_verdicts in panel_runs:
+        for item in judge_verdicts:
+            grouped.setdefault((item.case_id, item.repetition), []).append(item)
+    aggregated: list[JudgeVerdict] = []
+    exact_matches = 0
+    total_dims = 0
+    for (case_id, repetition), items in sorted(grouped.items()):
+        dim_payload: dict[str, JudgeDimensionResult] = {}
+        for dimension in DIMENSIONS:
+            dim_results = [getattr(item, dimension) for item in items]
+            scores = [res.score for res in dim_results]
+            if len(scores) >= 2:
+                total_dims += 1
+                if len(set(scores)) == 1:
+                    exact_matches += 1
+            med = round(statistics.median(scores))
+            med_score = cast(JudgeScore, max(0, min(2, med)))
+            anchor = min(dim_results, key=lambda r: abs(r.score - med_score))
+            dim_payload[dimension] = JudgeDimensionResult(
+                score=med_score,
+                justification=anchor.justification,
+                evidence_quote=anchor.evidence_quote,
+            )
+        aggregated.append(
+            JudgeVerdict(
+                case_id=case_id,
+                repetition=repetition,
+                judge_hash=judge_hash,
+                input_hash=digest(f"{judge_hash}|{case_id}|{repetition}"),
+                correctness=dim_payload["correctness"],
+                faithfulness=dim_payload["faithfulness"],
+                usefulness=dim_payload["usefulness"],
+                tone=dim_payload["tone"],
+            )
+        )
+    agreement: dict[str, Any] = {
+        "exact_agreement_rate": round(exact_matches / total_dims, 6) if total_dims else 1.0,
+        "compared_dimensions": total_dims,
+    }
+    if len(panel_runs) == 2:
+        first_map = {(v.case_id, v.repetition): v for v in panel_runs[0][1]}
+        second_map = {(v.case_id, v.repetition): v for v in panel_runs[1][1]}
+        shared_keys = sorted(set(first_map) & set(second_map))
+        if shared_keys:
+            kappas = {
+                dim: round(
+                    cohen_kappa(
+                        [getattr(first_map[k], dim).score for k in shared_keys],
+                        [getattr(second_map[k], dim).score for k in shared_keys],
+                    ),
+                    6,
+                )
+                for dim in DIMENSIONS
+            }
+            agreement["pairwise_kappa"] = kappas
+    return aggregated, agreement
+
+
 def evaluate_experiment(
     root: Path,
     result: ExperimentResult,
     dataset: GoldenDataset,
     *,
     executor: JudgeExecutor | None = None,
+    executors: Sequence[JudgeExecutor] | None = None,
 ) -> dict[str, Any]:
     """Judge all cases with retrieved context and produce aggregate metrics."""
-    spec = result.config.models.judge
-    service = JudgeService(
-        root,
-        spec,
-        result.config.models.judge_hash or digest(spec.fingerprint),
-        executor=executor,
-    )
+    specs = result.config.models.effective_judges or [result.config.models.judge]
+    if executors is not None and len(executors) != len(specs):
+        raise ValueError("executors length must match configured judges")
     by_id = {case.id: case for case in dataset.cases}
-    verdicts: list[JudgeVerdict] = []
-    skipped: list[dict[str, Any]] = []
-    errors: list[dict[str, Any]] = []
-    for row in result.cases:
-        case = by_id.get(row.case_id)
-        if case is None:
-            raise ValueError(f"experiment case is missing from its dataset: {row.case_id}")
-        passages = [
-            {
-                "chunk_id": str(item.get("chunk_id", "")),
-                "document_id": str(item.get("document_id", "")),
-                "text": str(item.get("text", "")),
-            }
-            for item in row.evidence
-        ]
-        try:
-            verdict = service.judge(case, row.answer_text, passages, repetition=row.repetition)
-        except Exception as exc:
-            errors.append(
-                {
-                    "case_id": row.case_id,
-                    "repetition": row.repetition,
-                    "error": f"{type(exc).__name__}: {exc}",
-                }
+    candidate_family = _family(result.config.models.llm)
+    warnings: list[str] = []
+
+    panel_runs: list[tuple[ModelSpec, list[JudgeVerdict]]] = []
+    judge_summaries: list[dict[str, str]] = []
+    all_skipped: list[dict[str, Any]] = []
+    all_errors: list[dict[str, Any]] = []
+    calls_made = 0
+    cache_hits = 0
+    retry_count = 0
+    prompt_hashes: list[str] = []
+
+    for idx, spec in enumerate(specs):
+        spec_hash = (
+            result.config.models.judge_hash or digest(spec.fingerprint)
+            if len(specs) == 1
+            else _judge_spec_hash(spec)
+        )
+        active_executor = executors[idx] if executors is not None else executor
+        service = JudgeService(root, spec, spec_hash, executor=active_executor)
+        judge_family = _family(spec)
+        if judge_family == candidate_family:
+            warnings.append(
+                f"judge ({spec.model}) and candidate share the {judge_family} model family; "
+                "consider using an independent judge"
             )
-            continue
-        if verdict is None:
-            skipped.append({"case_id": row.case_id, "repetition": row.repetition})
-        else:
-            verdicts.append(verdict)
+        judge_summaries.append(
+            {
+                "provider": spec.provider,
+                "model": spec.model,
+                "family": judge_family,
+                "judge_hash": service.judge_hash,
+            }
+        )
+        prompt_hashes.append(service.prompt_hash)
+        judge_verdicts: list[JudgeVerdict] = []
+        for row in result.cases:
+            case = by_id.get(row.case_id)
+            if case is None:
+                raise ValueError(f"experiment case is missing from its dataset: {row.case_id}")
+            passages = [
+                {
+                    "chunk_id": str(item.get("chunk_id", "")),
+                    "document_id": str(item.get("document_id", "")),
+                    "text": str(item.get("text", "")),
+                }
+                for item in row.evidence
+            ]
+            try:
+                verdict = service.judge(
+                    case, row.answer_text, passages, repetition=row.repetition
+                )
+            except Exception as exc:
+                all_errors.append(
+                    {
+                        "judge_model": spec.model,
+                        "case_id": row.case_id,
+                        "repetition": row.repetition,
+                        "error": f"{type(exc).__name__}: {exc}",
+                    }
+                )
+                continue
+            if verdict is None:
+                all_skipped.append({"case_id": row.case_id, "repetition": row.repetition})
+            else:
+                judge_verdicts.append(verdict)
+        calls_made += service.calls_made
+        cache_hits += service.cache_hits
+        retry_count += service.retry_count
+        panel_runs.append((spec, judge_verdicts))
+
+    overall_judge_hash = (
+        result.config.models.judge_hash
+        or (judge_summaries[0]["judge_hash"] if len(specs) == 1 else digest(
+            "|".join(item["judge_hash"] for item in judge_summaries)
+        ))
+    )
+    if len(panel_runs) > 1:
+        verdicts, inter_agreement = _aggregate_panel_verdicts(overall_judge_hash, panel_runs)
+    else:
+        verdicts = panel_runs[0][1]
+        inter_agreement = {}
 
     scores = {
         dimension: (
@@ -376,28 +510,22 @@ def evaluate_experiment(
         for dimension in DIMENSIONS
     }
     normalized = {f"judge_{key}": round(value / 2, 6) for key, value in scores.items()}
-    judge_family = _family(spec)
-    candidate_family = _family(result.config.models.llm)
-    warnings: list[str] = []
-    if judge_family == candidate_family:
-        warnings.append(
-            f"judge and candidate share the {judge_family} model family; "
-            "consider using an independent judge"
-        )
-    return {
+    report: dict[str, Any] = {
         "experiment_id": result.experiment_id,
-        "judge_hash": service.judge_hash,
-        "judge_model": spec.model,
-        "judge_family": judge_family,
+        "judge_hash": overall_judge_hash,
+        "judge_model": "+".join(spec.model for spec in specs),
+        "judge_family": judge_summaries[0]["family"] if len(specs) == 1 else "panel",
         "candidate_family": candidate_family,
-        "prompt_hash": service.prompt_hash,
+        "panel_size": len(specs),
+        "judges": judge_summaries,
+        "prompt_hash": prompt_hashes[0] if len(specs) == 1 else digest("|".join(prompt_hashes)),
         "case_count": len(result.cases),
         "judged_count": len(verdicts),
-        "calls_made": service.calls_made,
-        "cache_hits": service.cache_hits,
-        "retry_count": service.retry_count,
-        "skipped": skipped,
-        "errors": errors,
+        "calls_made": calls_made,
+        "cache_hits": cache_hits,
+        "retry_count": retry_count,
+        "skipped": all_skipped,
+        "errors": all_errors,
         "scores_0_2": {key: round(value, 6) for key, value in scores.items()},
         "metrics": normalized,
         "warnings": warnings,
@@ -410,6 +538,13 @@ def evaluate_experiment(
         },
         "verdicts": [item.model_dump(mode="json") for item in verdicts],
     }
+    if len(panel_runs) > 1:
+        report["inter_judge_agreement"] = inter_agreement
+        report["panel_verdicts"] = {
+            spec.model: [item.model_dump(mode="json") for item in items]
+            for spec, items in panel_runs
+        }
+    return report
 
 
 def cohen_kappa(human: Sequence[int], judge: Sequence[int]) -> float:

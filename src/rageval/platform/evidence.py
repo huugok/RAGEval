@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
+import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
@@ -14,6 +14,11 @@ from rageval.platform.adapters import RetrievedItem
 from rageval.platform.errors import ValidationError as PlatformValidationError
 from rageval.platform.models import digest
 from rageval.platform.registry import atomic_write, read_json
+
+try:
+    _fcntl: Any = __import__("fcntl")
+except ImportError:  # Windows uses msvcrt below.
+    _fcntl = None
 
 
 class EvidenceCache:
@@ -47,12 +52,30 @@ class EvidenceCache:
     def lock(self, key: str) -> Iterator[None]:
         self.directory.mkdir(parents=True, exist_ok=True)
         path = self.directory / f"{key}.lock"
-        with path.open("a") as handle:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        with path.open("a+b") as handle:
+            if _fcntl is not None:
+                _fcntl.flock(handle.fileno(), _fcntl.LOCK_EX)
+            else:
+                msvcrt: Any = __import__("msvcrt")
+
+                handle.seek(0, os.SEEK_END)
+                if handle.tell() == 0:
+                    handle.write(b"\0")
+                    handle.flush()
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
             try:
                 yield
             finally:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                if _fcntl is not None:
+                    _fcntl.flock(handle.fileno(), _fcntl.LOCK_UN)
+                else:
+                    msvcrt_unlock: Any = __import__("msvcrt")
+
+                    handle.seek(0)
+                    msvcrt_unlock.locking(
+                        handle.fileno(), msvcrt_unlock.LK_UNLCK, 1
+                    )
 
     def path(self, key: str) -> Path:
         return self.directory / f"{key}.json"

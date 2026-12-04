@@ -6,6 +6,7 @@ import hashlib
 import re
 from datetime import UTC, datetime
 from typing import Any, Literal
+from urllib.parse import parse_qsl, urlsplit
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -34,12 +35,28 @@ def _validate_credential_keys(value: Any, *, allow_env_refs: bool) -> None:
                     not isinstance(nested, str)
                     or not re.fullmatch(r"[A-Z][A-Z0-9_]*", nested)
                 )
+                ):
+                    raise ValueError("credential environment references must be variable names")
+            if (
+                isinstance(nested, str)
+                and (name.endswith("_url") or name == "base_url")
+                and _url_contains_credentials(nested)
             ):
-                raise ValueError("credential environment references must be variable names")
+                raise ValueError("URLs must not embed credentials")
             _validate_credential_keys(nested, allow_env_refs=allow_env_refs)
     elif isinstance(value, list):
         for nested in value:
             _validate_credential_keys(nested, allow_env_refs=allow_env_refs)
+
+
+def _url_contains_credentials(value: str) -> bool:
+    parsed = urlsplit(value)
+    if parsed.username is not None or parsed.password is not None:
+        return True
+    return any(
+        any(secret in key.casefold() for secret in _SECRET_KEYS)
+        for key, _ in parse_qsl(parsed.query, keep_blank_values=True)
+    )
 
 
 def utc_now() -> str:
@@ -112,6 +129,13 @@ class ModelSpec(BaseModel):
     def env_name_only(cls, value: str) -> str:
         if value and not re.fullmatch(r"[A-Z][A-Z0-9_]*", value):
             raise ValueError("api_key_env must be an environment variable name")
+        return value
+
+    @field_validator("base_url")
+    @classmethod
+    def no_credentials_in_base_url(cls, value: str) -> str:
+        if value and _url_contains_credentials(value):
+            raise ValueError("base_url must not embed credentials")
         return value
 
     @field_validator("parameters")

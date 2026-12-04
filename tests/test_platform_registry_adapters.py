@@ -84,6 +84,16 @@ def test_system_spec_validates_kind_urls_and_credentials() -> None:
                 "client": {"headers": [{"Authorization": "Bearer inline-secret"}]},
             },
         )
+    with pytest.raises(ValidationError, match="URLs must not embed"):
+        SystemSpec(
+            id="url-secret",
+            name="Bad URL",
+            kind="http",
+            config={
+                "retrieve_url": "https://user:password@example.test/retrieve",
+                "generate_url": "https://example.test/generate",
+            },
+        )
     spec = http_spec()
     assert spec.capabilities == ("retrieve", "generate")
     assert "secret" not in json.dumps(spec.model_dump())

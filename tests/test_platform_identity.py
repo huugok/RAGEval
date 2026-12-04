@@ -178,3 +178,9 @@ def test_model_spec_rejects_inline_credentials() -> None:
             model="y",
             parameters={"client": {"headers": {"Authorization": "Bearer secret"}}},
         )
+    with pytest.raises(ValidationError, match="base_url"):
+        ModelSpec(
+            provider="openai-compatible",
+            model="gpt",
+            base_url="https://user:password@example.test/v1",
+        )

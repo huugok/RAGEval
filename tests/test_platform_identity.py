@@ -49,12 +49,14 @@ def test_experiment_id_includes_models_and_artifact_hashes() -> None:
         system_id="s", dataset_id="d", models=models("gpt-x", "emb-v2")
     )
     different_dataset = base.model_copy(update={"dataset_checksum": "abc123"})
+    different_system_version = base.model_copy(update={"system_version": "2.0"})
     different_rubric = base.model_copy(
         update={"models": base.models.model_copy(update={"rubric_hash": "r1"})}
     )
     assert len({base.experiment_id, different_llm.experiment_id}) == 2
     assert base.experiment_id != different_embedding.experiment_id
     assert base.experiment_id != different_dataset.experiment_id
+    assert base.experiment_id != different_system_version.experiment_id
     assert base.experiment_id != different_rubric.experiment_id
     assert code_revision()
 

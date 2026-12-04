@@ -220,7 +220,7 @@ class ExperimentConfig(BaseModel):
     @property
     def experiment_id(self) -> str:
         """Stable hash of every artifact that can influence the score."""
-        payload = self.model_dump_json(exclude={"dataset_version", "system_version"})
+        payload = self.model_dump_json(exclude={"dataset_version"})
         return digest(payload)[:16]
 
 

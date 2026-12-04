@@ -285,3 +285,65 @@ Findings use stable codes such as `low_recall`, `poor_ranking`,
 
 An agent can apply a recommendation, re-run the experiment with the same
 dataset id, and call `compare` to verify the change.
+
+
+## Candidate matrix sweep (`ival sweep`)
+
+Run a single command to benchmark embeddings (including Matryoshka `dimensions`),
+rerankers (with pre/post-rerank nDCG gain), and LLMs (including `reasoning_effort` /
+`effort` and `temperature: null` for reasoning models), with automatic resume via
+`experiment_id`, budget cap, and quality/cost/latency Pareto ranking:
+
+```yaml
+system_id: my-rag
+project_id: soporte-acme
+split: dev
+comparison_mode: end_to_end
+models:
+  judges:
+    - provider: openai-compatible
+      model: openai/o3-mini
+      base_url: https://openrouter.ai/api/v1
+      api_key_env: OPENROUTER_API_KEY
+      parameters: { temperature: null, effort: high }
+    - provider: claude-cli
+      model: sonnet
+      parameters: { effort: high }
+embeddings:
+  - provider: openai-compatible
+    model: text-embedding-3-large
+    base_url: https://api.openai.com/v1
+    api_key_env: OPENAI_API_KEY
+    parameters: { dimensions: 256 }
+  - provider: openai-compatible
+    model: text-embedding-3-large
+    base_url: https://api.openai.com/v1
+    api_key_env: OPENAI_API_KEY
+    parameters: { dimensions: 1536 }
+rerankers:
+  - { provider: none, model: none }
+  - { provider: lexical, model: lexical-v1 }
+llms:
+  - provider: openai-compatible
+    model: openai/gpt-4o-mini
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+  - provider: openai-compatible
+    model: openai/o3-mini
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    parameters: { temperature: null, effort: medium }
+```
+
+```bash
+ival sweep --matrix candidates.yaml --dry-run
+ival sweep --matrix candidates.yaml --max-cost-usd 10 --run-judge
+```
+
+## LLM dataset synthesis & full review
+
+Pass `--generator-json` to `ival datasets synthesize` to generate realistic
+questions, reference answers, `gold_spans` offsets, and typed `required_facts`
+with an LLM (respecting `--dry-run` and `--max-cost-usd`). `ival datasets review`
+accepts edits to `query`, `reference_answer`, `gold_spans`, `required_facts`,
+`forbidden_claims`, `expected_behavior`, `difficulty`, and `answerable`.

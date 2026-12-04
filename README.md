@@ -10,11 +10,14 @@ as the `local` reference adapter.
 
 ```bash
 ival manifest
+ival projects init acme --corpus datasets/golden/documents --language es
+ival datasets synthesize acme --n 60 --dry-run
+ival datasets review acme
+ival datasets freeze acme --split 60/40 --seed 7
 ival systems register --id ref --name "Reference" --kind local \
   --config-json '{"source_dir":"datasets/golden/documents"}'
-ival datasets register datasets/golden/queries.jsonl --id golden
-ival experiments run --system ref --dataset golden --top-k 10
-ival feedback <experiment_id>
+ival sweep --matrix candidates.yaml --project acme --split dev --dry-run
+ival sweep --matrix candidates.yaml --project acme --split dev --run-judge
 ```
 
 See [docs/AGENT_INTERFACE.md](docs/AGENT_INTERFACE.md) for the full protocol and

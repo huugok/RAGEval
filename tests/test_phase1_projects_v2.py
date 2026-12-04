@@ -13,7 +13,7 @@ from rageval.evaluation import GoldenCase, GoldenDataset, GoldSpan, Turn
 from rageval.platform.dataset_factory import DatasetFactory
 from rageval.platform.errors import NotFoundError
 from rageval.platform.errors import ValidationError as PlatformValidationError
-from rageval.platform.projects import ProjectRegistry
+from rageval.platform.projects import ProjectRegistry, ProjectSpec
 from rageval.platform.service import IvalPlatform
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -130,6 +130,13 @@ def test_project_ids_cannot_escape_or_create_missing_workspaces(tmp_path: Path) 
 
     escaped = tmp_path / "escape" / "datasets" / "candidates.jsonl"
     assert not escaped.exists()
+    with pytest.raises(ValidationError):
+        ProjectSpec(
+            id="rubric-project",
+            name="Bad rubric path",
+            corpus_source=str(CORPUS),
+            rubric_version="../../outside",
+        )
 
 
 def test_platform_and_cli_expose_projects(

@@ -47,7 +47,7 @@ class ProjectSpec(BaseModel):
     language: str = "es"
     domain: str = ""
     corpus_source: str
-    rubric_version: str = "v1"
+    rubric_version: str = Field(default="v1", pattern=r"^v[0-9]{1,3}$")
     seed: int = 7
     budget_usd: float = 0.0
     created_at: str = Field(default_factory=utc_now)

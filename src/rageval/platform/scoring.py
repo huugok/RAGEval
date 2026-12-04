@@ -340,20 +340,27 @@ class ReportStore:
     def __init__(self, root: Path) -> None:
         self.directory = root / "reports"
 
+    def _path(self, *parts: str) -> Path:
+        root = self.directory.resolve()
+        path = root.joinpath(*parts).resolve()
+        if not path.is_relative_to(root):
+            raise NotFoundError("report path is outside the reports directory")
+        return path
+
     def save_scorecard(self, card: dict[str, Any]) -> Path:
         experiment_id = str(card["experiment_id"])
-        path = self.directory / "scorecards" / f"{experiment_id}.json"
+        path = self._path("scorecards", f"{experiment_id}.json")
         atomic_write(path, dumps(card))
         return path
 
     def save_judge(self, report: dict[str, Any]) -> Path:
         experiment_id = str(report["experiment_id"])
-        path = self.directory / "judgements" / f"{experiment_id}.json"
+        path = self._path("judgements", f"{experiment_id}.json")
         atomic_write(path, dumps(report))
         return path
 
     def get_judge(self, experiment_id: str) -> dict[str, Any] | None:
-        path = self.directory / "judgements" / f"{experiment_id}.json"
+        path = self._path("judgements", f"{experiment_id}.json")
         if not path.is_file():
             return None
         return read_json(path)
@@ -361,26 +368,26 @@ class ReportStore:
     def save_judge_calibration(
         self, project_id: str, judge_hash: str, calibration: dict[str, Any]
     ) -> Path:
-        path = self.directory / "calibrations" / project_id / f"{judge_hash}.json"
+        path = self._path("calibrations", project_id, f"{judge_hash}.json")
         atomic_write(path, dumps(calibration))
         return path
 
     def get_judge_calibration(self, project_id: str, judge_hash: str) -> dict[str, Any] | None:
-        path = self.directory / "calibrations" / project_id / f"{judge_hash}.json"
+        path = self._path("calibrations", project_id, f"{judge_hash}.json")
         if not path.is_file():
             return None
         return read_json(path)
 
     def save_leaderboard(self, payload: dict[str, Any]) -> Path:
-        path = self.directory / "leaderboard.json"
+        path = self._path("leaderboard.json")
         atomic_write(path, dumps(payload))
         atomic_write(
-            self.directory / "leaderboard.md",
+            self._path("leaderboard.md"),
             leaderboard_markdown(payload),
         )
         return path
 
     def save_decision(self, payload: dict[str, Any]) -> Path:
-        path = self.directory / "decision.json"
+        path = self._path("decision.json")
         atomic_write(path, dumps(payload))
         return path

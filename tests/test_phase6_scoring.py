@@ -5,6 +5,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
+from rageval.platform.errors import NotFoundError
 from rageval.platform.models import ExperimentConfig, ExperimentResult
 from rageval.platform.scoring import (
     Rubric,
@@ -234,6 +237,14 @@ def test_platform_exposes_scorecard_leaderboard_and_decision(tmp_path: Path) -> 
     assert (tmp_path / "reports" / "leaderboard.json").is_file()
     assert (tmp_path / "reports" / "leaderboard.md").is_file()
     assert (tmp_path / "reports" / "decision.json").is_file()
+
+
+def test_experiment_and_report_paths_reject_directory_traversal(tmp_path: Path) -> None:
+    platform = IvalPlatform(tmp_path)
+    with pytest.raises(NotFoundError):
+        platform.store.get("../../outside")
+    with pytest.raises(NotFoundError):
+        platform.get_judge_report("../../outside")
 
 
 def test_scorecard_and_decision_use_the_project_rubric_by_default(tmp_path: Path) -> None:

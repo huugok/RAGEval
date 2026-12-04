@@ -168,7 +168,11 @@ class ExperimentStore:
         self.runs_dir = (root or default_root()) / "runs"
 
     def run_dir(self, experiment_id: str) -> Path:
-        return self.runs_dir / experiment_id
+        root = self.runs_dir.resolve()
+        directory = (root / experiment_id).resolve()
+        if not directory.is_relative_to(root):
+            raise NotFoundError(f"unknown experiment '{experiment_id}'")
+        return directory
 
     def save(
         self,

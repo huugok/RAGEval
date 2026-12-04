@@ -136,6 +136,7 @@ class DatasetFactory:
         return path
 
     def _assert_not_frozen(self, project_id: str) -> None:
+        self._spec(project_id)
         manifest_path = self._directory(project_id) / "datasets" / "v1" / "manifest.json"
         if manifest_path.is_file():
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -279,12 +280,13 @@ class DatasetFactory:
             {
                 **common,
                 "query": query,
+                "answerable": kind != "adversarial",
                 "turns": [turn.model_dump() for turn in turns],
                 "gold_spans": [item.model_dump() for item in spans],
                 "reference_answer": reference,
                 "required_facts": [fact.model_dump() for fact in DatasetFactory._facts(passage)],
                 "forbidden_claims": list(forbidden),
-                "expected_behavior": "answer",
+                "expected_behavior": "refuse_unsafe" if kind == "adversarial" else "answer",
             }
         )
 
@@ -293,8 +295,18 @@ class DatasetFactory:
         self._assert_not_frozen(project_id)
         cases = self._load(project_id)
         contents: dict[str, str] = {}
-        for path in Path(spec.corpus_source).rglob("*"):
-            if path.is_file() and path.suffix.lower() in _EXTENSIONS:
+        source = Path(spec.corpus_source)
+        corpus_files = (
+            [source]
+            if source.is_file()
+            else sorted(
+                path
+                for path in source.rglob("*")
+                if path.is_file() and path.suffix.lower() in _EXTENSIONS
+            )
+        )
+        for path in corpus_files:
+            if path.is_file():
                 contents[path.stem] = path.read_text(encoding="utf-8")
         issues: dict[str, list[str]] = {}
         seen: dict[str, str] = {}
@@ -413,24 +425,47 @@ class DatasetFactory:
             )
         if not cases:
             raise ValidationError("no reviewed cases to freeze")
-        dev_ratio, test_ratio = (int(part) for part in split.split("/"))
-        if dev_ratio + test_ratio != 100:
-            raise ValidationError("split must add up to 100")
+        try:
+            dev_ratio, test_ratio = (int(part) for part in split.split("/"))
+        except ValueError as exc:
+            raise ValidationError("split must be written as DEV/TEST percentages") from exc
+        if dev_ratio + test_ratio != 100 or min(dev_ratio, test_ratio) < 1:
+            raise ValidationError("split must add up to 100 with non-empty dev and test ratios")
+        if len(cases) < 2:
+            raise ValidationError("at least two reviewed cases are required for dev/test")
         rng = random.Random(spec.seed if seed is None else seed)
         groups: dict[tuple[str, str], list[GoldenCase]] = defaultdict(list)
         for case in cases:
             document = case.gold_spans[0].document_id if case.gold_spans else "none"
             groups[(case.type, document)].append(case)
-        dev: list[GoldenCase] = []
+        dev_groups: list[list[GoldenCase]] = []
         test: list[GoldenCase] = []
+        singletons: list[GoldenCase] = []
         for group in groups.values():
             shuffled = group[:]
             rng.shuffle(shuffled)
-            cutoff = max(1, round(len(shuffled) * dev_ratio / 100))
             if len(shuffled) == 1:
-                cutoff = 1
-            dev.extend(shuffled[:cutoff])
-            test.extend(shuffled[cutoff:])
+                singletons.extend(shuffled)
+                continue
+            test_count = max(
+                1,
+                min(len(shuffled) - 1, round(len(shuffled) * test_ratio / 100)),
+            )
+            dev_groups.append(shuffled[:-test_count])
+            test.extend(shuffled[-test_count:])
+        rng.shuffle(singletons)
+        target_test = max(1, min(len(cases) - 1, round(len(cases) * test_ratio / 100)))
+        singleton_test_count = max(0, target_test - len(test))
+        test.extend(singletons[:singleton_test_count])
+        dev_groups.extend([[case] for case in singletons[singleton_test_count:]])
+        while len(test) < target_test:
+            largest = max(dev_groups, key=len, default=[])
+            if len(largest) < 2:
+                break
+            test.append(largest.pop())
+        dev = [case for group in dev_groups for case in group]
+        if not dev or not test:
+            raise ValidationError("unable to create non-empty dev and test splits")
         dev.sort(key=lambda case: case.id)
         test.sort(key=lambda case: case.id)
         dev_text = "".join(case.model_dump_json() + "\n" for case in dev)
@@ -461,6 +496,7 @@ class DatasetFactory:
         return manifest
 
     def coverage(self, project_id: str) -> dict[str, Any]:
+        self._spec(project_id)
         cases = self._load(project_id)
         documents = {span.document_id for case in cases for span in case.gold_spans}
         lengths = [len(normalize_text(case.query).split()) for case in cases]
@@ -518,6 +554,23 @@ class DatasetFactory:
     @staticmethod
     def _anonymize(text: str) -> str:
         text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", "<email>", text)
+        text = re.sub(
+            r"\b[A-Z]{2}\d{2}(?:[\s-]*[A-Z0-9]){11,30}\b",
+            "<iban>",
+            text,
+            flags=re.IGNORECASE,
+        )
+        text = re.sub(
+            r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)",
+            "<card>",
+            text,
+        )
+        text = re.sub(
+            r"\b(?:[XYZ]\d{7}|\d{8})[A-Z]\b",
+            "<id>",
+            text,
+            flags=re.IGNORECASE,
+        )
         text = re.sub(r"(?:\+?\d[\d\s().-]{8,}\d)", "<phone>", text)
         text = re.sub(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F-]{4,}\b", "<id>", text)
         return text

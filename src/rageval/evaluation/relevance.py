@@ -35,21 +35,21 @@ class RetrievedLike(Protocol):
 
 
 def span_overlap(gold: str, candidate: str) -> float:
-    """Share of the shorter passage that appears as one contiguous excerpt.
+    """Share of the shorter token sequence in the longest contiguous match.
 
     Using the shorter passage keeps the judgement stable when a gold span is
-    split across chunks: a chunk covering part of the excerpt still counts,
-    while an unrelated chunk with a couple of common words does not.
+    split across chunks. At least two matching tokens are required so a
+    one-word chunk cannot become relevant solely by matching a common word.
     """
-    expected = normalize_text(gold)
-    actual = normalize_text(candidate)
+    expected = normalize_text(gold).split()
+    actual = normalize_text(candidate).split()
     shorter = min(len(expected), len(actual))
-    if shorter == 0:
+    if shorter < 2:
         return 0.0
     match = SequenceMatcher(None, expected, actual, autojunk=False).find_longest_match(
         0, len(expected), 0, len(actual)
     )
-    return match.size / shorter
+    return match.size / shorter if match.size >= 2 else 0.0
 
 
 def _document_key(value: str) -> str:

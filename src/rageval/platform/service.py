@@ -120,6 +120,17 @@ class IvalPlatform:
         report["calibration_project_id"] = project_id
         return report
 
+    def _rubric_path(self, rubric_path: str, project_id: str) -> str:
+        if rubric_path:
+            return rubric_path
+        if not project_id:
+            return ""
+        project = self.projects.get(project_id)
+        path = self.projects.project_dir(project_id) / "rubric" / f"{project.rubric_version}.yaml"
+        if not path.is_file():
+            raise NotFoundError(f"project rubric not found: {path}")
+        return str(path)
+
     @staticmethod
     def manifest() -> dict[str, Any]:
         return MANIFEST
@@ -331,7 +342,11 @@ class IvalPlatform:
             self.projects.get(project_id)
             if judge_report:
                 judge_report = self._apply_project_calibration(judge_report, project_id)
-        card = build_scorecard(result, load_rubric(rubric_path), judge_report)
+        card = build_scorecard(
+            result,
+            load_rubric(self._rubric_path(rubric_path, project_id)),
+            judge_report,
+        )
         self.reports.save_scorecard(card)
         return card
 
@@ -357,7 +372,7 @@ class IvalPlatform:
         rubric_path: str = "",
         project_id: str = "",
     ) -> dict[str, Any]:
-        rubric = load_rubric(rubric_path)
+        rubric = load_rubric(self._rubric_path(rubric_path, project_id))
         cards: list[dict[str, Any]] = []
         hashes: dict[str, str] = {}
         for experiment_id in experiment_ids:

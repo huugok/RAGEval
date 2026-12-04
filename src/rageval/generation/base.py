@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 
 from rageval.domain import Evidence
@@ -16,6 +16,8 @@ class GenerationRequest:
     evidence: tuple[Evidence, ...]
     max_sentences: int = 4
     temperature: float = 0.0
+    max_tokens: int = 0
+    parameters: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

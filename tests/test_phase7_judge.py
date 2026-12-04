@@ -369,7 +369,7 @@ def test_unreliable_judge_metrics_do_not_affect_scorecard(tmp_path: Path) -> Non
     result = ExperimentResult(
         experiment_id=config.experiment_id,
         config=config,
-        metrics={"required_facts_recall": 0.8},
+        metrics={"required_facts_recall": 0.8, "required_fact_cases": 1.0},
     )
     rubric = Rubric(
         weights={"answer_correctness": 1.0, "judge_correctness": 1.0},

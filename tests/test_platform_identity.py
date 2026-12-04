@@ -23,7 +23,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def models(llm_model: str = "gpt-x", embedding_model: str = "local-hashing-v1") -> ModelsConfig:
     return ModelsConfig(
-        llm=ModelSpec(provider="openai-compatible", model=llm_model),
+        llm=ModelSpec(
+            provider="openai-compatible",
+            model=llm_model,
+            base_url="http://llm.test/v1",
+        ),
         embedding=ModelSpec(provider="hashing", model=embedding_model),
         reranker=ModelSpec(provider="lexical", model="lexical-v1"),
     )
@@ -96,8 +100,81 @@ def test_local_adapter_uses_a_separate_index_per_embedding(tmp_path: Path) -> No
     assert first.health().details["index_name"] == first.index_name
 
 
+def test_local_adapter_applies_model_specs_to_runtime_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[object] = []
+
+    class CapturingPipeline:
+        def __init__(self, settings: object) -> None:
+            captured.append(settings)
+
+    monkeypatch.setattr("rageval.platform.adapters.local.RAGPipeline", CapturingPipeline)
+    monkeypatch.setenv("RAGEVAL_LLM_KEY", "llm-secret")
+    monkeypatch.setenv("RAGEVAL_EMBED_KEY", "embedding-secret")
+    spec = SystemSpec(
+        id="runtime-models",
+        name="Runtime models",
+        kind="local",
+        config={"storage_backend": "memory"},
+    )
+    models_config = ModelsConfig(
+        llm=ModelSpec(
+            provider="openai-compatible",
+            model="candidate-llm",
+            base_url="http://llm.test/v1",
+            api_key_env="RAGEVAL_LLM_KEY",
+            parameters={"temperature": 0.2, "seed": 7},
+            prompt_template="Question: {{QUESTION}}\nEvidence: {{EVIDENCE}}",
+            max_tokens=321,
+            retries=2,
+            input_price_per_1k=0.1,
+            output_price_per_1k=0.2,
+        ),
+        embedding=ModelSpec(
+            provider="openai-compatible",
+            model="candidate-embedding",
+            base_url="http://embedding.test/v1",
+            api_key_env="RAGEVAL_EMBED_KEY",
+            parameters={"dimension": 256},
+        ),
+    )
+    LocalSystemAdapter(spec).configure(
+        ExperimentConfig(system_id=spec.id, dataset_id="dataset", models=models_config)
+    )
+    settings = captured[0]
+    assert settings.llm_provider == "openai-compatible"
+    assert settings.llm_base_url == "http://llm.test/v1"
+    assert settings.llm_model == "candidate-llm"
+    assert settings.llm_api_key == "llm-secret"
+    assert settings.llm_temperature == 0.2
+    assert settings.llm_max_tokens == 321
+    assert settings.llm_retries == 2
+    assert settings.llm_parameters == {"seed": 7}
+    assert settings.llm_prompt_template == models_config.llm.prompt_template
+    assert settings.llm_input_price_per_1k == 0.1
+    assert settings.embedding_provider == "openai-compatible"
+    assert settings.embedding_base_url == "http://embedding.test/v1"
+    assert settings.embedding_api_key == "embedding-secret"
+    assert settings.embedding_dim == 256
+
+    missing_url = ModelsConfig(
+        llm=ModelSpec(provider="openai-compatible", model="candidate-llm")
+    )
+    with pytest.raises(ValueError, match="base_url"):
+        LocalSystemAdapter(spec).configure(
+            ExperimentConfig(system_id=spec.id, dataset_id="dataset", models=missing_url)
+        )
+
+
 def test_model_spec_rejects_inline_credentials() -> None:
     with pytest.raises(ValidationError):
         ModelSpec(provider="x", model="y", api_key_env="lowercase-name")
     with pytest.raises(ValidationError):
         ModelSpec(provider="x", model="y", parameters={"api_key": "secret"})
+    with pytest.raises(ValidationError):
+        ModelSpec(
+            provider="x",
+            model="y",
+            parameters={"client": {"headers": {"Authorization": "Bearer secret"}}},
+        )

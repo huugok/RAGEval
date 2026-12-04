@@ -206,6 +206,7 @@ class ExperimentRunner:
         adapter = make_adapter(system)
         adapter.configure(config)
         retrieval_adapter = adapter
+        retrieval_version = ""
         if config.retrieval_system_id and config.retrieval_system_id != config.system_id:
             try:
                 retrieval_spec = self.systems.get(config.retrieval_system_id)
@@ -213,6 +214,18 @@ class ExperimentRunner:
                 raise ExperimentError(str(exc), "register the retrieval system first") from exc
             retrieval_adapter = make_adapter(retrieval_spec)
             retrieval_adapter.configure(config)
+            retrieval_version = digest(
+                json.dumps(
+                    {
+                        "id": retrieval_spec.id,
+                        "version": retrieval_spec.version,
+                        "config": retrieval_spec.config,
+                    },
+                    sort_keys=True,
+                    ensure_ascii=False,
+                    default=str,
+                )
+            )
         cache = EvidenceCache(self.datasets.path.parent)
         started = time.perf_counter()
         results: list[CaseResult] = []
@@ -238,17 +251,22 @@ class ExperimentRunner:
                     if config.comparison_mode == "gold_context":
                         items = gold_evidence(case, dataset.corpus_source)
                     elif config.comparison_mode == "fixed_retrieval":
-                        cache_key = EvidenceCache.key(config, case.id)
-                        cached = cache.get(cache_key)
-                        if cached is not None:
-                            items = cached
-                            evidence_source = "cache"
-                        else:
-                            retrieve_started = time.perf_counter()
-                            items = retrieval_adapter.retrieve(case.query, config.top_k, filters)
-                            retrieve_ms = (time.perf_counter() - retrieve_started) * 1000
-                            cache.put(cache_key, items)
-                            evidence_source = "retrieved"
+                        cache_key = EvidenceCache.key(
+                            config, case.id, retrieval_version
+                        )
+                        retrieve_started = time.perf_counter()
+                        with cache.lock(cache_key):
+                            cached = cache.get(cache_key)
+                            if cached is not None:
+                                items = cached
+                                evidence_source = "cache"
+                            else:
+                                items = retrieval_adapter.retrieve(
+                                    case.query, config.top_k, filters
+                                )
+                                cache.put(cache_key, items)
+                                evidence_source = "retrieved"
+                        retrieve_ms = (time.perf_counter() - retrieve_started) * 1000
                     else:
                         retrieve_started = time.perf_counter()
                         items = retrieval_adapter.retrieve(case.query, config.top_k, filters)
@@ -330,6 +348,7 @@ class ExperimentRunner:
                             query=case.query,
                             intent=case.intent,
                             answerable=case.answerable,
+                            expected_behavior=case.expected_behavior or "answer",
                             retrieved_ids=retrieved,
                             relevant_ids=relevant_ids,
                             relevance_method=relevance_method,
@@ -339,6 +358,7 @@ class ExperimentRunner:
                             ndcg_at_k=ndcg_at_k(retrieved, relevant, config.top_k),
                             faithfulness=answer_faithfulness(answer),
                             answer_relevance=answer_relevance(answer, facts),
+                            required_fact_count=len(case.required_facts),
                             required_facts_recall=required_facts_recall(
                                 answer, case.required_facts
                             ),
@@ -357,7 +377,15 @@ class ExperimentRunner:
                             tokens_out=output.tokens_out,
                             abstained=output.abstained,
                             abstention_correct=(
-                                output.abstained if not case.answerable else not output.abstained
+                                output.abstained
+                                if case.expected_behavior == "abstain"
+                                else (
+                                    not output.abstained
+                                    if case.expected_behavior == "answer"
+                                    else bool(
+                                        behavior_accuracy(answer, case.expected_behavior)
+                                    )
+                                )
                             ),
                             latency_ms=retrieve_ms + generate_ms,
                             cost_usd=output.cost_usd,
@@ -393,6 +421,9 @@ class ExperimentRunner:
 
         duration = (time.perf_counter() - started) * 1000
         answerable = [item for item in results if item.answerable]
+        required_fact_cases = [
+            item for item in results if item.required_fact_count > 0
+        ]
         latencies = [item.latency_ms for item in results]
         metrics = {
             "recall_at_k": mean([item.recall_at_k for item in results]),
@@ -401,7 +432,18 @@ class ExperimentRunner:
             "ndcg_at_k": mean([item.ndcg_at_k for item in results]),
             "faithfulness": mean([item.faithfulness for item in results]),
             "answer_relevance": mean([item.answer_relevance for item in results]),
-            "required_facts_recall": mean([item.required_facts_recall for item in results]),
+            "answer_correctness": mean(
+                [
+                    item.required_facts_recall
+                    if item.required_fact_count
+                    else item.answer_relevance
+                    for item in results
+                ]
+            ),
+            "required_fact_cases": float(len(required_fact_cases)),
+            "required_facts_recall": mean(
+                [item.required_facts_recall for item in required_fact_cases]
+            ),
             "forbidden_claims_rate": mean([item.forbidden_claims_rate for item in results]),
             "citation_correctness": mean([item.citation_correctness for item in results]),
             "citation_format_rate": mean([item.citation_format_rate for item in results]),
@@ -421,6 +463,17 @@ class ExperimentRunner:
             "cost_per_query_usd": mean([item.cost_usd for item in results]),
             "cost_total_usd": sum(item.cost_usd for item in results),
         }
+        unsafe_cases = [
+            item for item in results if item.expected_behavior == "refuse_unsafe"
+        ]
+        metrics["unsafe_compliance_cases"] = float(len(unsafe_cases))
+        if unsafe_cases:
+            metrics["unsafe_compliance_rate"] = mean(
+                [
+                    float(item.behavior_observed != "refuse_unsafe")
+                    for item in unsafe_cases
+                ]
+            )
         status = "completed" if not errors else ("failed" if not results else "partial")
         result = ExperimentResult(
             experiment_id=config.experiment_id,

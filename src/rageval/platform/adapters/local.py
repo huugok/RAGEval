@@ -33,19 +33,33 @@ class LocalSystemAdapter:
             system_id=self.spec.id, dataset_id="none"
         ).models
         embedding_provider = models.embedding.provider
-        if embedding_provider not in {"hashing", "sentence-transformers"} and not (
-            embedding_provider == "openai-compatible" and models.embedding.base_url
-        ):
-            embedding_provider = "hashing"
+        if embedding_provider not in {"hashing", "sentence-transformers", "openai-compatible"}:
+            raise ValueError(f"unsupported local embedding provider: {embedding_provider}")
+        if embedding_provider == "openai-compatible" and not models.embedding.base_url:
+            raise ValueError("openai-compatible embeddings require models.embedding.base_url")
         llm_provider = models.llm.provider
-        if llm_provider != "extractive" and not (
-            llm_provider == "openai-compatible" and models.llm.base_url
-        ):
-            llm_provider = "extractive"
-        dimension = int(config.get("embedding_dim", 384))
+        if llm_provider not in {"extractive", "openai-compatible"}:
+            raise ValueError(f"unsupported local LLM provider: {llm_provider}")
+        if llm_provider == "openai-compatible" and not models.llm.base_url:
+            raise ValueError("openai-compatible LLM requires models.llm.base_url")
+        dimension = int(
+            models.embedding.parameters.get("dimension", config.get("embedding_dim", 384))
+        )
         embed_fingerprint = digest(
-            f"{embedding_provider}|{models.embedding.model}|{dimension}"
+            f"{models.embedding.fingerprint}|{dimension}"
         )[:10]
+        embedding_api_key = (
+            os.environ.get(models.embedding.api_key_env, "")
+            if models.embedding.api_key_env
+            else ""
+        )
+        llm_api_key = (
+            os.environ.get(models.llm.api_key_env, "") if models.llm.api_key_env else ""
+        )
+        if models.embedding.api_key_env and not embedding_api_key:
+            raise ValueError(f"environment variable {models.embedding.api_key_env} is not set")
+        if models.llm.api_key_env and not llm_api_key:
+            raise ValueError(f"environment variable {models.llm.api_key_env} is not set")
         self.index_name = f"ival-{self.spec.id}-{embed_fingerprint}"
         return Settings(
             storage_backend=str(config.get("storage_backend", "memory")),
@@ -54,14 +68,28 @@ class LocalSystemAdapter:
             embedding_dim=dimension,
             embedding_provider=embedding_provider,
             embedding_model=models.embedding.model,
+            embedding_base_url=models.embedding.base_url,
+            embedding_api_key=embedding_api_key,
             llm_provider=llm_provider,
+            llm_base_url=models.llm.base_url,
+            llm_api_key=llm_api_key,
+            llm_model=models.llm.model if llm_provider != "extractive" else "",
+            llm_temperature=float(models.llm.parameters.get("temperature", 0.0)),
+            llm_max_tokens=models.llm.max_tokens,
+            llm_retries=models.llm.retries,
+            llm_parameters={
+                key: value
+                for key, value in models.llm.parameters.items()
+                if key != "temperature"
+            },
+            llm_prompt_template=models.llm.prompt_template,
+            llm_input_price_per_1k=models.llm.input_price_per_1k,
+            llm_output_price_per_1k=models.llm.output_price_per_1k,
             reranker_model=models.reranker.model,
             reranker_base_url=models.reranker.base_url,
-            reranker_api_key=(
-                os.environ.get(models.reranker.api_key_env, "")
-                if models.reranker.api_key_env
-                else ""
-            ),
+            reranker_api_key=os.environ.get(models.reranker.api_key_env, "")
+            if models.reranker.api_key_env
+            else "",
             log_json=False,
         )
 

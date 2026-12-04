@@ -17,6 +17,31 @@ SystemKind = Literal["local", "http"]
 _SECRET_KEYS = ("api_key", "password", "token", "secret", "authorization")
 
 
+def _validate_credential_keys(value: Any, *, allow_env_refs: bool) -> None:
+    if isinstance(value, dict):
+        for key, nested in value.items():
+            name = str(key).casefold()
+            credential_key = any(secret in name for secret in _SECRET_KEYS)
+            if credential_key and not (allow_env_refs and name.endswith("_env")):
+                raise ValueError(
+                    "credentials must be referenced by an environment variable, "
+                    "never stored in configuration"
+                )
+            if (
+                credential_key
+                and allow_env_refs
+                and (
+                    not isinstance(nested, str)
+                    or not re.fullmatch(r"[A-Z][A-Z0-9_]*", nested)
+                )
+            ):
+                raise ValueError("credential environment references must be variable names")
+            _validate_credential_keys(nested, allow_env_refs=allow_env_refs)
+    elif isinstance(value, list):
+        for nested in value:
+            _validate_credential_keys(nested, allow_env_refs=allow_env_refs)
+
+
 def utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -40,12 +65,7 @@ class SystemSpec(BaseModel):
     @field_validator("config")
     @classmethod
     def no_inline_credentials(cls, value: dict[str, Any]) -> dict[str, Any]:
-        for key in value:
-            if any(secret in key.casefold() for secret in _SECRET_KEYS):
-                raise ValueError(
-                    "credentials must be referenced by environment variable "
-                    "(use api_key_env), never stored in system config"
-                )
+        _validate_credential_keys(value, allow_env_refs=True)
         return value
 
     @model_validator(mode="after")
@@ -97,9 +117,7 @@ class ModelSpec(BaseModel):
     @field_validator("parameters")
     @classmethod
     def no_credentials(cls, value: dict[str, Any]) -> dict[str, Any]:
-        for key in value:
-            if any(secret in key.casefold() for secret in _SECRET_KEYS):
-                raise ValueError("model parameters must not contain credentials")
+        _validate_credential_keys(value, allow_env_refs=False)
         return value
 
     @property
@@ -130,6 +148,11 @@ class ModelsConfig(BaseModel):
     def hash_prompt(self) -> ModelsConfig:
         if not self.prompt_hash and self.llm.prompt_template:
             self.prompt_hash = digest(self.llm.prompt_template)
+        if self.llm.prompt_template and (
+            "{{QUESTION}}" not in self.llm.prompt_template
+            or "{{EVIDENCE}}" not in self.llm.prompt_template
+        ):
+            raise ValueError("LLM prompt_template must include {{QUESTION}} and {{EVIDENCE}}")
         if self.judge.provider not in {"disabled", "openai-compatible", "claude-cli"}:
             raise ValueError("judge provider must be disabled, openai-compatible, or claude-cli")
         if self.judge.provider == "openai-compatible" and not self.judge.base_url:
@@ -185,6 +208,7 @@ class CaseResult(BaseModel):
     query: str
     intent: str = ""
     answerable: bool = True
+    expected_behavior: str = "answer"
     retrieved_ids: list[str] = Field(default_factory=list)
     relevant_ids: list[str] = Field(default_factory=list)
     relevance_method: str = ""
@@ -194,6 +218,7 @@ class CaseResult(BaseModel):
     ndcg_at_k: float = 0.0
     faithfulness: float = 0.0
     answer_relevance: float = 0.0
+    required_fact_count: int = 0
     required_facts_recall: float = 0.0
     forbidden_claims_rate: float = 0.0
     citation_correctness: float = 0.0

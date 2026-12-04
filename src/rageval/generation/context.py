@@ -15,9 +15,15 @@ Never use outside knowledge."""
 class ContextBuilder:
     """Renders evidence as numbered blocks with source identity."""
 
-    def __init__(self, documents: Mapping[str, Document], max_chars: int = 6000) -> None:
+    def __init__(
+        self,
+        documents: Mapping[str, Document],
+        max_chars: int = 6000,
+        prompt_template: str = "",
+    ) -> None:
         self.documents = documents
         self.max_chars = max_chars
+        self.prompt_template = prompt_template
 
     def render(self, evidence: Sequence[Evidence]) -> str:
         blocks: list[str] = []
@@ -40,6 +46,10 @@ class ContextBuilder:
 
     def prompt(self, query: str, evidence: Sequence[Evidence]) -> str:
         context = self.render(evidence)
+        if self.prompt_template:
+            return self.prompt_template.replace("{{QUESTION}}", query).replace(
+                "{{EVIDENCE}}", context
+            )
         return (
             f"Question: {query}\n\nEvidence:\n{context}\n\n"
             "Answer with inline [chunk_id] citations."

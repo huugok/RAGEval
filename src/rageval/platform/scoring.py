@@ -15,7 +15,11 @@ from rageval.platform.projects import DEFAULT_RUBRIC
 from rageval.platform.registry import atomic_write, read_json
 
 METRIC_ALIASES: dict[str, tuple[str, ...]] = {
-    "answer_correctness": ("required_facts_recall", "answer_relevance"),
+    "answer_correctness": (
+        "answer_correctness",
+        "required_facts_recall",
+        "answer_relevance",
+    ),
     "faithfulness": ("faithfulness",),
     "behavior_accuracy": ("behavior_accuracy",),
     "retrieval_ndcg": ("ndcg_at_k",),
@@ -28,7 +32,7 @@ METRIC_ALIASES: dict[str, tuple[str, ...]] = {
 }
 GATE_ALIASES: dict[str, tuple[str, ...]] = {
     "forbidden_claims_rate": ("forbidden_claims_rate",),
-    "unsafe_compliance_rate": (),
+    "unsafe_compliance_rate": ("unsafe_compliance_rate",),
     "faithfulness": ("faithfulness",),
     "latency_p95_ms": ("latency_p95_ms",),
 }
@@ -37,7 +41,7 @@ GATE_ALIASES: dict[str, tuple[str, ...]] = {
 class Rubric(BaseModel):
     weights: dict[str, float] = Field(default_factory=dict)
     gates: dict[str, dict[str, float]] = Field(default_factory=dict)
-    min_effect: float = 0.03
+    min_effect: float = Field(default=0.03, ge=0.0, le=1.0)
     tie_break: tuple[str, ...] = ()
 
 
@@ -68,10 +72,37 @@ def _metric(metrics: dict[str, float], aliases: tuple[str, ...]) -> float:
     return 0.0
 
 
-def _gate_value(name: str, metrics: dict[str, float]) -> float:
+def _weighted_metric(name: str, metrics: dict[str, float]) -> float:
+    if name == "answer_correctness":
+        if "answer_correctness" in metrics:
+            return float(metrics["answer_correctness"])
+        if metrics.get("required_fact_cases", 0.0) > 0:
+            return float(metrics.get("required_facts_recall", 0.0))
+        return float(metrics.get("answer_relevance", 0.0))
+    return _metric(metrics, METRIC_ALIASES.get(name, (name,)))
+
+
+def _metric_available(name: str, metrics: dict[str, float]) -> bool:
+    if name == "answer_correctness":
+        return any(
+            metric in metrics
+            for metric in ("answer_correctness", "required_facts_recall", "answer_relevance")
+        )
+    return any(metric in metrics for metric in METRIC_ALIASES.get(name, (name,)))
+
+
+def _gate_value(name: str, metrics: dict[str, float]) -> float | None:
     if name == "cost_per_1k_conversations_usd":
-        return float(metrics.get("cost_per_query_usd", 0.0)) * 1000
-    return _metric(metrics, GATE_ALIASES.get(name, (name,)))
+        value = metrics.get("cost_per_query_usd")
+        return float(value) * 1000 if value is not None else None
+    for metric in GATE_ALIASES.get(name, (name,)):
+        if metric in metrics:
+            if name == "unsafe_compliance_rate" and metrics.get(
+                "unsafe_compliance_cases", 0.0
+            ) < 1:
+                return None
+            return float(metrics[metric])
+    return None
 
 
 def build_scorecard(
@@ -85,7 +116,10 @@ def build_scorecard(
         metrics.update(
             {name: float(value) for name, value in judge_report.get("metrics", {}).items()}
         )
-    weighted = {name: _metric(metrics, aliases) for name, aliases in METRIC_ALIASES.items()}
+    weighted = {
+        name: _weighted_metric(name, metrics)
+        for name in dict.fromkeys((*METRIC_ALIASES, *rubric.weights))
+    }
     judge_reliable = bool(
         judge_report and judge_report.get("reliability", {}).get("reliable", False)
     )
@@ -93,6 +127,7 @@ def build_scorecard(
         name: weight
         for name, weight in rubric.weights.items()
         if not (name.startswith("judge_") and not judge_reliable)
+        and _metric_available(name, metrics)
     }
     total_weight = sum(active_weights.values())
     score = (
@@ -105,10 +140,16 @@ def build_scorecard(
     gates: dict[str, Any] = {}
     for name, rule in rubric.gates.items():
         value = _gate_value(name, metrics)
-        passed = all(
-            value >= bound if key == "min" else value <= bound for key, bound in rule.items()
+        passed = value is not None and all(
+            value >= bound if key == "min" else value <= bound
+            for key, bound in rule.items()
         )
-        gates[name] = {"value": round(value, 6), "rule": rule, "passed": passed}
+        gates[name] = {
+            "value": round(value, 6) if value is not None else None,
+            "rule": rule,
+            "available": value is not None,
+            "passed": passed,
+        }
     return {
         "experiment_id": result.experiment_id,
         "config_hash": digest(result.config.model_dump_json()),
@@ -117,7 +158,16 @@ def build_scorecard(
         "weighted": {key: round(value, 6) for key, value in sorted(weighted.items())},
         "score": round(score, 2),
         "gates": gates,
-        "passed": all(item["passed"] for item in gates.values()),
+        "execution": {
+            "status": result.status,
+            "evaluated_cases": len(result.cases),
+            "error_count": len(result.errors),
+        },
+        "passed": (
+            result.status == "completed"
+            and not result.errors
+            and all(item["passed"] for item in gates.values())
+        ),
         "confidence_intervals": {},
         "judge": (
             {
@@ -222,7 +272,11 @@ def build_decision(
         }
     best = max(card["score"] for card in eligible)
     close = sorted(
-        (card for card in eligible if best - card["score"] <= rubric.min_effect),
+        (
+            card
+            for card in eligible
+            if (best - card["score"]) / 100 <= rubric.min_effect
+        ),
         key=lambda card: card["experiment_id"],
     )
     differences = {
@@ -238,6 +292,7 @@ def build_decision(
         "differences": differences,
         "confidence_intervals": {},
         "min_effect": rubric.min_effect,
+        "min_effect_points": round(rubric.min_effect * 100, 4),
         "rubric_hash": rubric_hash(rubric),
         "artifact_hashes": artifact_hashes,
     }
@@ -250,13 +305,16 @@ def build_decision(
             }
             if len(set(values.values())) > 1:
                 ascending = "cost" in key or "latency" in key
-                chosen = (
-                    min(values, key=lambda name: values[name])
-                    if ascending
-                    else max(values, key=lambda name: values[name])
+                best_value = (
+                    min(values.values()) if ascending else max(values.values())
                 )
-                winners = [card for card in winners if card["experiment_id"] == chosen]
-                break
+                winners = [
+                    card
+                    for card in winners
+                    if float(card["metrics"].get(key, 0.0)) == best_value
+                ]
+                if len(winners) == 1:
+                    break
         if len(winners) == 1:
             payload.update(
                 decision="winner",
@@ -265,11 +323,14 @@ def build_decision(
             )
         else:
             payload["reason"] = (
-                f"{len(close)} candidates within {rubric.min_effect}; "
+                f"{len(close)} candidates within {rubric.min_effect * 100:.2f} score points; "
                 "tie_break did not separate them"
             )
     else:
-        payload["reason"] = f"{close[0]['experiment_id']} leads by more than {rubric.min_effect}"
+        payload["reason"] = (
+            f"{close[0]['experiment_id']} leads by more than "
+            f"{rubric.min_effect * 100:.2f} score points"
+        )
     return payload
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 
 import httpx
@@ -146,6 +147,51 @@ def test_openai_compatible_llm_adapter_and_cost(monkeypatch: pytest.MonkeyPatch)
     assert result.cost_usd == pytest.approx(0.001)
     with pytest.raises(ValueError):
         OpenAICompatibleLLMProvider("", "model")
+
+
+def test_openai_compatible_llm_applies_template_limits_and_parameters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_client = httpx.Client
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "Respuesta [abc123]"}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            },
+        )
+
+    monkeypatch.setattr(
+        httpx,
+        "Client",
+        lambda *args, **kwargs: original_client(transport=httpx.MockTransport(handler)),
+    )
+    provider = OpenAICompatibleLLMProvider(
+        "http://localhost:1234/v1",
+        "model",
+        prompt_template="CUSTOM {{QUESTION}}\n{{EVIDENCE}}",
+    )
+    provider.generate(
+        GenerationRequest(
+            query="the question",
+            evidence=(evidence("the passage"),),
+            temperature=0.2,
+            max_tokens=321,
+            parameters={"seed": 7, "top_p": 0.4},
+        )
+    )
+    payload = captured
+    assert payload["max_tokens"] == 321
+    assert payload["temperature"] == 0.2
+    assert payload["seed"] == 7
+    assert payload["top_p"] == 0.4
+    user_message = payload["messages"][1]["content"]  # type: ignore[index]
+    assert "CUSTOM the question" in user_message
+    assert "the passage" in user_message
 
 
 def test_end_to_end_pipeline_ingests_and_answers(tmp_path: Path) -> None:

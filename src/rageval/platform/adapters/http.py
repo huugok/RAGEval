@@ -11,7 +11,13 @@ import httpx
 
 from rageval.logging import get_logger
 from rageval.platform.adapters.base import GeneratedOutput, RetrievedItem
-from rageval.platform.models import ExperimentConfig, HealthStatus, SystemSpec
+from rageval.platform.models import (
+    ExperimentConfig,
+    HealthStatus,
+    ModelsConfig,
+    ModelSpec,
+    SystemSpec,
+)
 
 logger = get_logger(__name__)
 
@@ -41,10 +47,34 @@ class HTTPSystemAdapter:
         if env_name:
             key = os.environ.get(env_name, "")
             if not key:
-                logger.warning("configured credential env var is empty", env_name=env_name)
-            else:
-                headers["Authorization"] = f"Bearer {key}"
+                raise ValueError(f"configured credential env var {env_name} is empty")
+            headers["Authorization"] = f"Bearer {key}"
         return headers
+
+    def _model_overrides(self) -> dict[str, dict[str, Any]]:
+        if self._experiment is None:
+            return {}
+        defaults = ModelsConfig()
+        configured = self._experiment.models
+        overrides: dict[str, dict[str, Any]] = {}
+        for name in ("llm", "embedding", "reranker"):
+            spec = getattr(configured, name)
+            if spec == getattr(defaults, name):
+                continue
+            overrides[name] = self._public_model_spec(spec)
+        return overrides
+
+    @staticmethod
+    def _public_model_spec(spec: ModelSpec) -> dict[str, Any]:
+        return spec.model_dump(
+            mode="json",
+            exclude={
+                "api_key_env",
+                "family",
+                "input_price_per_1k",
+                "output_price_per_1k",
+            },
+        )
 
     def _post(self, url: str, payload: dict[str, Any]) -> dict[str, Any]:
         last_error: Exception | None = None
@@ -73,9 +103,17 @@ class HTTPSystemAdapter:
     def retrieve(
         self, query: str, top_k: int, filters: dict[str, str] | None = None
     ) -> list[RetrievedItem]:
+        payload: dict[str, Any] = {
+            "query": query,
+            "top_k": top_k,
+            "filters": filters or {},
+        }
+        model_overrides = self._model_overrides()
+        if model_overrides:
+            payload["models"] = model_overrides
         payload = self._post(
             str(self.config["retrieve_url"]),
-            {"query": query, "top_k": top_k, "filters": filters or {}},
+            payload,
         )
         results = payload.get("results", [])
         if not isinstance(results, list):
@@ -100,20 +138,24 @@ class HTTPSystemAdapter:
         return items
 
     def generate(self, query: str, evidence: Sequence[RetrievedItem]) -> GeneratedOutput:
+        payload: dict[str, Any] = {
+            "query": query,
+            "evidence": [
+                {
+                    "chunk_id": item.chunk_id,
+                    "text": item.text,
+                    "document_id": item.document_id,
+                    "score": item.score,
+                }
+                for item in evidence
+            ],
+        }
+        model_overrides = self._model_overrides()
+        if model_overrides:
+            payload["models"] = model_overrides
         payload = self._post(
             str(self.config["generate_url"]),
-            {
-                "query": query,
-                "evidence": [
-                    {
-                        "chunk_id": item.chunk_id,
-                        "text": item.text,
-                        "document_id": item.document_id,
-                        "score": item.score,
-                    }
-                    for item in evidence
-                ],
-            },
+            payload,
         )
         usage = dict(payload.get("usage", {}))
         return GeneratedOutput(

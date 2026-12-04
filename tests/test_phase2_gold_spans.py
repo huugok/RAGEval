@@ -47,6 +47,7 @@ def test_normalization_makes_formatting_irrelevant() -> None:
     assert normalize_text("1.000 €") == normalize_text("1000 EUR")
     assert normalize_text("Daños por agua") == normalize_text("danos POR agua")
     assert span_overlap(GOLD, "Hasta 1000 eur por daños por agua") == 1.0
+    assert span_overlap(GOLD, "agua") == 0.0
     assert span_overlap(GOLD, "Sin relación con el texto") < 0.2
 
 
@@ -76,6 +77,8 @@ def test_overlap_threshold_is_configurable_and_in_the_experiment_id() -> None:
     ]
     assert resolve_relevant(case, items, 10, gold_span_overlap=0.9)[1] == []
     assert resolve_relevant(case, items, 10, gold_span_overlap=0.3)[1] == ["partial"]
+    one_word = [RetrievedItem(chunk_id="tiny", text="agua", document_id="policy.md")]
+    assert resolve_relevant(case, one_word, 10)[1] == []
     base = ExperimentConfig(system_id="s", dataset_id="d")
     strict = ExperimentConfig(system_id="s", dataset_id="d", gold_span_overlap=0.9)
     assert base.experiment_id != strict.experiment_id

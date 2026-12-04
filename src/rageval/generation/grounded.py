@@ -171,6 +171,8 @@ class GroundedGenerator:
                 evidence=tuple(evidence),
                 max_sentences=self.settings.max_sentences_per_answer,
                 temperature=self.settings.llm_temperature,
+                max_tokens=self.settings.llm_max_tokens,
+                parameters=self.settings.llm_parameters,
             )
         )
         valid_ids = {item.hit.chunk.id for item in evidence}

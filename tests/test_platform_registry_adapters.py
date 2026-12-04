@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 import httpx
 import pytest
 from pydantic import ValidationError
 
+import rageval.platform.registry as registry_module
 from rageval.platform.adapters import HTTPSystemAdapter, LocalSystemAdapter, make_adapter
 from rageval.platform.errors import NotFoundError
 from rageval.platform.errors import ValidationError as PlatformValidationError
@@ -17,6 +20,8 @@ from rageval.platform.models import (
     ExperimentConfig,
     ExperimentResult,
     FeedbackReport,
+    ModelsConfig,
+    ModelSpec,
     SystemSpec,
     digest,
 )
@@ -57,6 +62,28 @@ def test_system_spec_validates_kind_urls_and_credentials() -> None:
         SystemSpec(id="bad", name="bad", kind="http", config={"api_key": "secret"})
     with pytest.raises(ValidationError, match="retrieve_url"):
         SystemSpec(id="bad", name="bad", kind="http", config={})
+    referenced = SystemSpec(
+        id="http-ref",
+        name="HTTP with env credential",
+        kind="http",
+        config={
+            "retrieve_url": "http://localhost/retrieve",
+            "generate_url": "http://localhost/generate",
+            "api_key_env": "RAGEVAL_TEST_KEY",
+        },
+    )
+    assert referenced.config["api_key_env"] == "RAGEVAL_TEST_KEY"
+    with pytest.raises(ValidationError, match="credentials"):
+        SystemSpec(
+            id="nested-secret",
+            name="Bad",
+            kind="http",
+            config={
+                "retrieve_url": "http://localhost/retrieve",
+                "generate_url": "http://localhost/generate",
+                "client": {"headers": [{"Authorization": "Bearer inline-secret"}]},
+            },
+        )
     spec = http_spec()
     assert spec.capabilities == ("retrieve", "generate")
     assert "secret" not in json.dumps(spec.model_dump())
@@ -122,6 +149,64 @@ def test_experiment_store_saves_artifacts(tmp_path: Path) -> None:
         store.get("does-not-exist")
 
 
+def test_experiment_store_does_not_publish_partial_artifacts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = ExperimentStore(tmp_path)
+    config = ExperimentConfig(system_id="system", dataset_id="dataset")
+    result = ExperimentResult(experiment_id=config.experiment_id, config=config)
+    atomic_write = registry_module.atomic_write
+
+    def fail_result(path: Path, content: str) -> None:
+        if path.name == "result.json":
+            raise OSError("simulated disk failure")
+        atomic_write(path, content)
+
+    monkeypatch.setattr(registry_module, "atomic_write", fail_result)
+    with pytest.raises(OSError, match="simulated disk failure"):
+        store.save(result, trace=[{"event": "retrieve"}])
+
+    assert not store.run_dir(config.experiment_id).exists()
+    assert not list(store.runs_dir.glob(f".{config.experiment_id}.tmp-*"))
+
+
+def test_concurrent_experiment_saves_keep_one_complete_artifact_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = ExperimentStore(tmp_path)
+    config = ExperimentConfig(system_id="system", dataset_id="dataset")
+    first = ExperimentResult(
+        experiment_id=config.experiment_id, config=config, metrics={"mrr": 0.1}
+    )
+    second = ExperimentResult(
+        experiment_id=config.experiment_id, config=config, metrics={"mrr": 0.9}
+    )
+    barrier = Barrier(2)
+    rename = registry_module.os.rename
+    visible_during_save: list[dict[str, object]] = []
+
+    def synchronized_rename(source: str | Path, destination: str | Path) -> None:
+        visible_during_save.extend(store.list())
+        barrier.wait(timeout=5)
+        rename(source, destination)
+
+    monkeypatch.setattr(registry_module.os, "rename", synchronized_rename)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        one = pool.submit(store.save, first, trace=[{"writer": "one"}])
+        two = pool.submit(store.save, second, trace=[{"writer": "two"}])
+        paths = [one.result(timeout=10), two.result(timeout=10)]
+
+    assert paths[0] == paths[1]
+    assert visible_during_save == []
+    saved = store.get(config.experiment_id)
+    assert saved.metrics["mrr"] in {0.1, 0.9}
+    trace_path = Path(paths[0]["trace"])
+    assert json.loads(trace_path.read_text(encoding="utf-8").splitlines()[0]) in [
+        {"writer": "one"},
+        {"writer": "two"},
+    ]
+
+
 def test_adapter_factory_selects_known_kinds(tmp_path: Path) -> None:
     assert isinstance(make_adapter(local_spec(tmp_path)), LocalSystemAdapter)
     assert isinstance(make_adapter(http_spec()), HTTPSystemAdapter)
@@ -174,8 +259,11 @@ def test_http_adapter_parses_responses_and_retries(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setenv("RAGEVAL_TEST_KEY", "test-key")
     base = http_spec()
-    spec = base.model_copy(
-        update={"config": {**base.config, "api_key_env": "RAGEVAL_TEST_KEY"}}
+    spec = SystemSpec.model_validate(
+        {
+            **base.model_dump(mode="python"),
+            "config": {**base.config, "api_key_env": "RAGEVAL_TEST_KEY"},
+        }
     )
     monkeypatch.setattr(
         httpx,
@@ -201,3 +289,56 @@ def test_http_adapter_parses_responses_and_retries(monkeypatch: pytest.MonkeyPat
     )
     with pytest.raises(RuntimeError, match="after 2 attempts"):
         adapter.retrieve("q", 5)
+
+
+def test_http_adapter_forwards_non_secret_candidate_model_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_client = httpx.Client
+    seen: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        seen.append(payload)
+        if request.url.path == "/retrieve":
+            return httpx.Response(
+                200,
+                json={"results": [{"chunk_id": "chunk-1", "text": "evidence"}]},
+            )
+        return httpx.Response(
+            200,
+            json={"text": "answer", "citations": ["chunk-1"]},
+        )
+
+    monkeypatch.setenv("RAGEVAL_LLM_KEY", "do-not-forward")
+    monkeypatch.setattr(
+        httpx,
+        "Client",
+        lambda *args, **kwargs: original_client(
+            transport=httpx.MockTransport(handler)
+        ),
+    )
+    adapter = HTTPSystemAdapter(http_spec())
+    adapter.configure(
+        ExperimentConfig(
+            system_id="external-test",
+            dataset_id="gold",
+            models=ModelsConfig(
+                llm=ModelSpec(
+                    provider="openai-compatible",
+                    model="candidate-model",
+                    base_url="http://provider.test/v1",
+                    api_key_env="RAGEVAL_LLM_KEY",
+                    prompt_template="Q {{QUESTION}}\n{{EVIDENCE}}",
+                )
+            ),
+        )
+    )
+    evidence = adapter.retrieve("query", 3)
+    adapter.generate("query", evidence)
+
+    assert len(seen) == 2
+    for payload in seen:
+        assert payload["models"]["llm"]["model"] == "candidate-model"  # type: ignore[index]
+        assert "api_key_env" not in payload["models"]["llm"]  # type: ignore[index]
+        assert "do-not-forward" not in json.dumps(payload)

@@ -96,6 +96,7 @@ def test_review_freeze_and_coverage(tmp_path: Path) -> None:
     manifest = platform.freeze_dataset("support-acme", seed=7)
     assert manifest["frozen"] is True
     assert manifest["dev_count"] + manifest["test_count"] == 20
+    assert manifest["dev_count"] > 0 and manifest["test_count"] > 0
     assert manifest["dev_sha256"] and manifest["test_sha256"]
     assert platform.freeze_dataset("support-acme", seed=7) == manifest
     directory = tmp_path / "projects" / "support-acme" / "datasets" / "v1"
@@ -110,15 +111,53 @@ def test_review_freeze_and_coverage(tmp_path: Path) -> None:
         platform.synthesize_dataset("support-acme", 5)
 
 
+def test_freeze_keeps_test_nonempty_when_every_stratum_is_a_singleton(
+    tmp_path: Path,
+) -> None:
+    platform = project(tmp_path)
+    platform.synthesize_dataset("support-acme", 10, seed=7)
+    cases = load(candidates(tmp_path))
+    platform.review_dataset(
+        "support-acme",
+        [{"id": case.id, "status": "accepted"} for case in cases],
+    )
+    manifest = platform.freeze_dataset("support-acme", seed=7)
+    assert manifest["dev_count"] > 0
+    assert manifest["test_count"] > 0
+
+
+def test_validate_accepts_a_single_file_corpus(tmp_path: Path) -> None:
+    corpus_file = tmp_path / "policy.md"
+    corpus_file.write_text(
+        "La póliza cubre daños por agua hasta 1000 EUR para cada siniestro.",
+        encoding="utf-8",
+    )
+    platform = IvalPlatform(tmp_path / "home")
+    platform.init_project("single-file", corpus_file, seed=3)
+    platform.synthesize_dataset("single-file", 1, seed=3)
+    result = platform.validate_dataset("single-file")
+    assert result["rejected"] == 0
+
+
 def test_import_logs_anonymizes_and_deduplicates(tmp_path: Path) -> None:
     platform = project(tmp_path)
     logs = tmp_path / "logs.jsonl"
     logs.write_text(
         "\n".join(
             [
-                json.dumps({"query": "Escribe a ana@example.com o al 612 345 678"}),
+                json.dumps({
+                    "query": (
+                        "Ana Pérez DNI 12345678Z, ana@example.com, 612 345 678, "
+                        "IBAN ES9121000418450200051332"
+                    )
+                }),
                 json.dumps({"text": "Consulta sobre la póliza"}),
-                json.dumps({"query": "Escribe a ana@example.com o al 612 345 678"}),
+                json.dumps({
+                    "query": (
+                        "Ana Pérez DNI 12345678Z, ana@example.com, 612 345 678, "
+                        "IBAN ES9121000418450200051332"
+                    )
+                }),
             ]
         )
         + "\n",
@@ -128,6 +167,9 @@ def test_import_logs_anonymizes_and_deduplicates(tmp_path: Path) -> None:
     assert result["imported"] == 2 and result["total"] == 2
     imported = [case for case in load(candidates(tmp_path)) if case.origin == "imported"]
     assert "<email>" in imported[0].query and "<phone>" in imported[0].query
+    assert "<id>" in imported[0].query and "<iban>" in imported[0].query
+    assert "12345678Z" not in imported[0].query
+    assert "ES9121000418450200051332" not in imported[0].query
     assert all(case.review.status == "pending" for case in imported)
 
 

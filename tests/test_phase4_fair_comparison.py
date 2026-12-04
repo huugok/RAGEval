@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Lock
+from time import sleep
 
 import pytest
 
 from rageval.evaluation import GoldenCase, GoldSpan
 from rageval.platform.errors import ExperimentError
+from rageval.platform.evidence import EvidenceCache
 from rageval.platform.models import (
     ExperimentConfig,
     ModelsConfig,
@@ -49,13 +53,59 @@ def trace_of(result: object) -> list[dict[str, object]]:
 
 
 def test_prompt_template_is_versioned_in_the_experiment_id() -> None:
-    first = ModelSpec(provider="x", model="m", prompt_template="v1", max_tokens=100, retries=2)
-    second = ModelSpec(provider="x", model="m", prompt_template="v2", max_tokens=100, retries=2)
+    first = ModelSpec(
+        provider="openai-compatible",
+        model="m",
+        base_url="http://llm.test/v1",
+        prompt_template="v1\n{{QUESTION}}\n{{EVIDENCE}}",
+        max_tokens=100,
+        retries=2,
+    )
+    second = first.model_copy(
+        update={"prompt_template": "v2\n{{QUESTION}}\n{{EVIDENCE}}"}
+    )
     assert first.fingerprint != second.fingerprint
     config_a = ExperimentConfig(system_id="s", dataset_id="d", models=ModelsConfig(llm=first))
     config_b = ExperimentConfig(system_id="s", dataset_id="d", models=ModelsConfig(llm=second))
-    assert config_a.models.prompt_hash == digest("v1")
+    assert config_a.models.prompt_hash == digest(first.prompt_template)
     assert config_a.experiment_id != config_b.experiment_id
+
+
+def test_fixed_retrieval_cache_keys_include_retrieval_versions() -> None:
+    config = ExperimentConfig(
+        system_id="candidate",
+        dataset_id="dataset",
+        comparison_mode="fixed_retrieval",
+        retrieval_system_id="reference",
+    )
+    base = EvidenceCache.key(config, "case-1", retrieval_version="v1")
+    new_code = EvidenceCache.key(
+        config.model_copy(update={"git_sha": "new-code"}), "case-1", retrieval_version="v1"
+    )
+    new_retriever = EvidenceCache.key(config, "case-1", retrieval_version="v2")
+    assert base != new_code
+    assert base != new_retriever
+
+
+def test_fixed_retrieval_cache_lock_serializes_threads(tmp_path: Path) -> None:
+    cache = EvidenceCache(tmp_path)
+    state_lock = Lock()
+    active = 0
+    maximum_active = 0
+
+    def work() -> None:
+        nonlocal active, maximum_active
+        with cache.lock("same-key"):
+            with state_lock:
+                active += 1
+                maximum_active = max(maximum_active, active)
+            sleep(0.02)
+            with state_lock:
+                active -= 1
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(lambda _: work(), range(2)))
+    assert maximum_active == 1
 
 
 def test_fixed_retrieval_reuses_identical_evidence(tmp_path: Path) -> None:
@@ -88,13 +138,17 @@ def test_fixed_retrieval_reuses_identical_evidence(tmp_path: Path) -> None:
     first, _ = platform.run_experiment(
         ExperimentConfig(
             **common,
-            models=ModelsConfig(llm=ModelSpec(provider="a", model="llm-a")),
+            models=ModelsConfig(
+                llm=ModelSpec(provider="extractive", model="extractive-a")
+            ),
         )
     )
     second, _ = platform.run_experiment(
         ExperimentConfig(
             **{**common, "system_id": "candidate-b"},
-            models=ModelsConfig(llm=ModelSpec(provider="b", model="llm-b")),
+            models=ModelsConfig(
+                llm=ModelSpec(provider="extractive", model="extractive-b")
+            ),
         )
     )
     first_trace = [event for event in trace_of(first) if event["event"] == "retrieve"]

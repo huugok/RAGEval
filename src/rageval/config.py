@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -64,6 +64,12 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_model: str = ""
     llm_temperature: float = 0.0
+    llm_max_tokens: int = 0
+    llm_retries: int = 0
+    llm_parameters: dict[str, Any] = {}
+    llm_prompt_template: str = ""
+    llm_input_price_per_1k: float = 0.0
+    llm_output_price_per_1k: float = 0.0
     min_confidence: float = 0.25
     max_context_chars: int = 6000
     max_sentences_per_answer: int = 4
@@ -95,6 +101,27 @@ class Settings(BaseSettings):
     def rrf_positive(cls, value: int) -> int:
         if value < 1:
             raise ValueError("rrf_k must be >= 1")
+        return value
+
+    @field_validator("llm_max_tokens")
+    @classmethod
+    def non_negative_llm_max_tokens(cls, value: int) -> int:
+        if value < 0:
+            raise ValueError("llm_max_tokens must be >= 0")
+        return value
+
+    @field_validator("llm_retries")
+    @classmethod
+    def valid_llm_retries(cls, value: int) -> int:
+        if not 0 <= value <= 5:
+            raise ValueError("llm_retries must be between 0 and 5")
+        return value
+
+    @field_validator("llm_input_price_per_1k", "llm_output_price_per_1k")
+    @classmethod
+    def non_negative_llm_price(cls, value: float) -> float:
+        if value < 0:
+            raise ValueError("LLM token prices must be >= 0")
         return value
 
     @model_validator(mode="after")

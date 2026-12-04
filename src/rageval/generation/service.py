@@ -58,6 +58,10 @@ class RAGPipeline:
                 temperature=settings.llm_temperature,
                 documents=self.store.documents,
                 max_context_chars=settings.max_context_chars,
+                prompt_template=settings.llm_prompt_template,
+                retries=settings.llm_retries,
+                input_price_per_1k=settings.llm_input_price_per_1k,
+                output_price_per_1k=settings.llm_output_price_per_1k,
             ),
             settings,
         )

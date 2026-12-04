@@ -27,7 +27,9 @@ ival experiments run --system my-rag --dataset golden --top-k 10 --mode hybrid \
   --gold-overlap 0.6 \
   --comparison-mode fixed_retrieval --retrieval-system reference-rag \
   --models-json '{"llm":{"provider":"openai-compatible","model":"gpt-x",
-                         "prompt_template":"v1","max_tokens":400,"retries":2},
+                         "base_url":"https://llm.example/v1",
+                         "prompt_template":"Question: {{QUESTION}}\\nEvidence: {{EVIDENCE}}",
+                         "max_tokens":400,"retries":2},
                   "judge":{"provider":"openai-compatible","model":"qwen-judge",
                            "base_url":"http://localhost:11434/v1"}}'
 ival judge run <experiment_id> --project soporte-acme
@@ -43,6 +45,11 @@ ival decide --experiments <id1>,<id2> --project soporte-acme
 ival experiments get <experiment_id>
 ival experiments list
 ```
+
+`llm.prompt_template` is used by local OpenAI-compatible systems and must
+contain `{{QUESTION}}` and `{{EVIDENCE}}`. Local model specs provide the
+provider URL, model, environment-referenced key, temperature, token limit,
+retry count and token prices; these values are applied to the actual request.
 
 stdout contains one JSON object per command; errors go to stderr as:
 
@@ -107,7 +114,8 @@ Response:
 Request:
 
 ```json
-{"query":"...","evidence":[{"chunk_id":"c1","text":"...","document_id":"d1","score":0.9}]}
+{"query":"...","evidence":[{"chunk_id":"c1","text":"...","document_id":"d1","score":0.9}],
+ "models":{"llm":{"provider":"openai-compatible","model":"gpt-x","base_url":"https://llm.example/v1"}}}
 ```
 
 Response:
@@ -116,6 +124,12 @@ Response:
 {"text":"... [c1]","citations":["c1"],"confidence":0.8,"abstained":false,
  "usage":{"prompt_tokens":100,"completion_tokens":20,"cost_usd":0.001}}
 ```
+
+When a remote `SystemSpec` is evaluated with non-default `models.llm`,
+`models.embedding` or `models.reranker`, Ival adds a `models` object to retrieve
+and generate requests. The remote adapter must apply these overrides for the
+experiment to represent the requested candidate; otherwise compare separate
+registered system endpoints instead.
 
 Credentials are referenced by `api_key_env` (the name of an environment
 variable), never embedded in the registry. The adapter retries transient HTTP
@@ -179,7 +193,9 @@ rejected`. `ival datasets review` with no decisions returns the pending queue
 as JSON; with `--decisions-json` it records the human decision. `freeze`
 requires no pending cases, writes a stratified 60/40 `dev`/`test` split with a
 fixed seed, hashes both files and refuses to rewrite a frozen dataset.
-`import-logs` anonymizes emails, phones and long identifiers.
+`import-logs` masks common email, phone, card, IBAN, DNI/NIE and UUID patterns.
+This is not full anonymization: review imported questions for names and other
+personal data before sending them to any external model.
 
 ## Rubric and decision
 

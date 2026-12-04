@@ -10,6 +10,9 @@ import yaml
 from pydantic import ValidationError
 
 from rageval.evaluation import GoldenCase, GoldenDataset, GoldSpan, Turn
+from rageval.platform.dataset_factory import DatasetFactory
+from rageval.platform.errors import NotFoundError
+from rageval.platform.errors import ValidationError as PlatformValidationError
 from rageval.platform.projects import ProjectRegistry
 from rageval.platform.service import IvalPlatform
 
@@ -111,10 +114,22 @@ def test_project_init_creates_workspace_and_is_idempotent(tmp_path: Path) -> Non
     assert registry.get("support-acme") == spec
     assert [item.id for item in registry.list()] == ["support-acme"]
     assert registry.init("support-acme", CORPUS) == spec
-    from rageval.platform.errors import ValidationError as PlatformValidationError
-
     with pytest.raises(PlatformValidationError):
         registry.init("support-acme", GOLDEN)
+
+
+def test_project_ids_cannot_escape_or_create_missing_workspaces(tmp_path: Path) -> None:
+    root = tmp_path / "home"
+    registry = ProjectRegistry(root)
+    factory = DatasetFactory(registry)
+
+    with pytest.raises(PlatformValidationError):
+        registry.get("../../escape")
+    with pytest.raises(NotFoundError):
+        factory.review("missing-project", decisions=[])
+
+    escaped = tmp_path / "escape" / "datasets" / "candidates.jsonl"
+    assert not escaped.exists()
 
 
 def test_platform_and_cli_expose_projects(

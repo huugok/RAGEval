@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,8 @@ from rageval.platform.errors import NotFoundError, ValidationError
 from rageval.platform.identity import file_hash
 from rageval.platform.models import utc_now
 from rageval.platform.registry import atomic_write, default_root
+
+_PROJECT_ID_PATTERN = r"^[a-z0-9][a-z0-9_-]{1,63}$"
 
 DEFAULT_RUBRIC: dict[str, Any] = {
     "weights": {
@@ -39,7 +42,7 @@ DEFAULT_RUBRIC: dict[str, Any] = {
 
 
 class ProjectSpec(BaseModel):
-    id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{1,63}$")
+    id: str = Field(pattern=_PROJECT_ID_PATTERN)
     name: str
     language: str = "es"
     domain: str = ""
@@ -64,7 +67,15 @@ class ProjectRegistry:
         self.root = (root or default_root()) / "projects"
 
     def project_dir(self, project_id: str) -> Path:
-        return self.root / project_id
+        if not re.fullmatch(_PROJECT_ID_PATTERN, project_id):
+            raise ValidationError(
+                "project id must contain 2 to 64 lowercase letters, digits, _ or -"
+            )
+        root = self.root.resolve()
+        directory = (root / project_id).resolve()
+        if not directory.is_relative_to(root):
+            raise ValidationError("project path must stay inside the projects directory")
+        return directory
 
     def get(self, project_id: str) -> ProjectSpec:
         path = self.project_dir(project_id) / "project.yaml"

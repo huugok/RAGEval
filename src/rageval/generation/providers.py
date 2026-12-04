@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 
 import httpx
 
@@ -77,6 +78,8 @@ class OpenAICompatibleLLMProvider:
         temperature: float = 0.0,
         documents: dict[str, Document] | None = None,
         max_context_chars: int = 6000,
+        prompt_template: str = "",
+        retries: int = 0,
         input_price_per_1k: float = 0.0,
         output_price_per_1k: float = 0.0,
         timeout: float = 60.0,
@@ -88,31 +91,57 @@ class OpenAICompatibleLLMProvider:
         self.api_key = api_key
         self.temperature = temperature
         self.name = "openai-compatible"
-        self.context = ContextBuilder(documents or {}, max_context_chars)
+        if prompt_template and (
+            "{{QUESTION}}" not in prompt_template or "{{EVIDENCE}}" not in prompt_template
+        ):
+            raise ValueError(
+                "prompt_template must include {{QUESTION}} and {{EVIDENCE}}"
+            )
+        self.context = ContextBuilder(documents or {}, max_context_chars, prompt_template)
         self.input_price_per_1k = input_price_per_1k
         self.output_price_per_1k = output_price_per_1k
         self.timeout = timeout
+        self.retries = retries
 
     def generate(self, request: GenerationRequest) -> GenerationResult:
         prompt = self.context.prompt(request.query, request.evidence)
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        with httpx.Client(timeout=self.timeout) as client:
-            response = client.post(
-                f"{self.base_url}/chat/completions",
-                headers=headers,
-                json={
-                    "model": self.model,
-                    "messages": [
-                        {"role": "system", "content": SYSTEM_PROMPT},
-                        {"role": "user", "content": prompt},
-                    ],
-                    "temperature": request.temperature,
-                },
-            )
-            response.raise_for_status()
-            payload = response.json()
+        body: dict[str, object] = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": request.temperature,
+        }
+        if request.max_tokens:
+            body["max_tokens"] = request.max_tokens
+        for key, value in request.parameters.items():
+            if key not in {"model", "messages", "temperature", "max_tokens"}:
+                body[key] = value
+        for attempt in range(self.retries + 1):
+            try:
+                with httpx.Client(timeout=self.timeout) as client:
+                    response = client.post(
+                        f"{self.base_url}/chat/completions",
+                        headers=headers,
+                        json=body,
+                    )
+                    response.raise_for_status()
+                    payload = response.json()
+                break
+            except httpx.HTTPStatusError as exc:
+                if (
+                    attempt == self.retries
+                    or (exc.response.status_code != 429 and exc.response.status_code < 500)
+                ):
+                    raise
+            except httpx.TransportError:
+                if attempt == self.retries:
+                    raise
+            time.sleep(min(0.1 * (attempt + 1), 0.5))
         text = payload["choices"][0]["message"]["content"].strip()
         usage = payload.get("usage", {})
         tokens_in = int(usage.get("prompt_tokens", 0))
@@ -133,6 +162,8 @@ def make_llm_provider(
     temperature: float = 0.0,
     documents: dict[str, Document] | None = None,
     max_context_chars: int = 6000,
+    prompt_template: str = "",
+    retries: int = 0,
     input_price_per_1k: float = 0.0,
     output_price_per_1k: float = 0.0,
 ) -> LLMProvider:
@@ -146,6 +177,8 @@ def make_llm_provider(
             temperature=temperature,
             documents=documents,
             max_context_chars=max_context_chars,
+            prompt_template=prompt_template,
+            retries=retries,
             input_price_per_1k=input_price_per_1k,
             output_price_per_1k=output_price_per_1k,
         )

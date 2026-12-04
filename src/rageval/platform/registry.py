@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Any, cast
@@ -176,32 +177,72 @@ class ExperimentStore:
         trace: list[dict[str, Any]] | None = None,
     ) -> dict[str, str]:
         directory = self.run_dir(result.experiment_id)
-        directory.mkdir(parents=True, exist_ok=True)
-        if (directory / "result.json").exists():
+        self.runs_dir.mkdir(parents=True, exist_ok=True)
+        if directory.exists():
+            if not (directory / "result.json").is_file():
+                raise ExperimentError(
+                    f"incomplete artifact directory for {result.experiment_id}",
+                    "move the incomplete directory aside before retrying",
+                )
             existing = self.get(result.experiment_id)
             if existing.config != result.config:
                 raise ExperimentError(
                     f"experiment id collision for {result.experiment_id}",
                     "include model identities and dataset hash in the configuration",
                 )
+            required = {"result", "trace"}
+            if not required <= existing.artifacts.keys():
+                raise ExperimentError(
+                    f"incomplete artifacts for {result.experiment_id}",
+                    "move the incomplete run directory aside before retrying",
+                )
             result.artifacts = existing.artifacts
             return result.artifacts
+        staging = Path(
+            tempfile.mkdtemp(
+                dir=self.runs_dir,
+                prefix=f".{result.experiment_id}.tmp-",
+            )
+        )
         files = {
             "result": str(directory / "result.json"),
             "trace": str(directory / "trace.jsonl"),
         }
-        atomic_write(Path(files["result"]), result.model_dump_json(indent=2))
-        trace_lines = trace or []
-        (directory / "trace.jsonl").write_text(
-            "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in trace_lines),
-            encoding="utf-8",
-        )
-        if feedback is not None:
-            files["feedback"] = str(directory / "feedback.json")
-            atomic_write(Path(files["feedback"]), feedback.model_dump_json(indent=2))
-        result.artifacts = files
-        atomic_write(Path(files["result"]), result.model_dump_json(indent=2))
-        return files
+        try:
+            atomic_write(
+                staging / "trace.jsonl",
+                "".join(
+                    json.dumps(item, ensure_ascii=False) + "\n"
+                    for item in (trace or [])
+                ),
+            )
+            if feedback is not None:
+                files["feedback"] = str(directory / "feedback.json")
+                atomic_write(staging / "feedback.json", feedback.model_dump_json(indent=2))
+            result.artifacts = files
+            atomic_write(staging / "result.json", result.model_dump_json(indent=2))
+            try:
+                os.rename(staging, directory)
+            except OSError as exc:
+                if not directory.is_dir():
+                    raise
+                existing = self.get(result.experiment_id)
+                if existing.config != result.config:
+                    raise ExperimentError(
+                        f"experiment id collision for {result.experiment_id}",
+                        "include model identities and dataset hash in the configuration",
+                    ) from exc
+                if not {"result", "trace"} <= existing.artifacts.keys():
+                    raise ExperimentError(
+                        f"incomplete artifacts for {result.experiment_id}",
+                        "inspect the existing run directory before retrying",
+                    ) from exc
+                result.artifacts = existing.artifacts
+                return result.artifacts
+            return files
+        finally:
+            if staging.exists():
+                shutil.rmtree(staging)
 
     def get(self, experiment_id: str) -> ExperimentResult:
         path = self.run_dir(experiment_id) / "result.json"
@@ -223,6 +264,8 @@ class ExperimentStore:
             return []
         results: list[dict[str, Any]] = []
         for path in sorted(self.runs_dir.glob("*/result.json")):
+            if path.parent.name.startswith("."):
+                continue
             try:
                 result = ExperimentResult.model_validate_json(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):

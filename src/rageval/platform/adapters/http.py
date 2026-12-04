@@ -39,6 +39,16 @@ class HTTPSystemAdapter:
         self.retries = int(self.config.get("retries", 2))
 
     def configure(self, config: ExperimentConfig) -> None:
+        defaults = ModelsConfig()
+        has_model_overrides = any(
+            getattr(config.models, name) != getattr(defaults, name)
+            for name in ("llm", "embedding", "reranker")
+        )
+        if has_model_overrides and "model_override" not in self.spec.capabilities:
+            raise ValueError(
+                "HTTP system must advertise the 'model_override' capability "
+                "to run non-default model specs"
+            )
         self._experiment = config
 
     def _headers(self) -> dict[str, str]:

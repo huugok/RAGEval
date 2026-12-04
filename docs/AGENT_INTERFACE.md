@@ -10,6 +10,7 @@ ival manifest
 ival projects init soporte-acme --corpus ~/docs/acme --language es
 ival datasets migrate --input datasets/golden/queries.jsonl --output datasets/golden/v2.jsonl
 ival systems register --id my-rag --name "My RAG" --kind http \
+  --capability model_override \
   --config-json '{"retrieve_url":"http://host/retrieve","generate_url":"http://host/generate","api_key_env":"MY_RAG_KEY"}'
 ival systems health my-rag
 ival corpus ingest soporte-acme
@@ -126,10 +127,11 @@ Response:
 ```
 
 When a remote `SystemSpec` is evaluated with non-default `models.llm`,
-`models.embedding` or `models.reranker`, Ival adds a `models` object to retrieve
-and generate requests. The remote adapter must apply these overrides for the
-experiment to represent the requested candidate; otherwise compare separate
-registered system endpoints instead.
+`models.embedding` or `models.reranker`, register it with the
+`model_override` capability. Ival sends a `models` object to retrieve and
+generate requests and rejects non-default candidates if the capability is
+missing. The endpoint must apply these overrides for the experiment to represent
+the requested candidate; otherwise compare separate registered system endpoints.
 
 Credentials are referenced by `api_key_env` (the name of an environment
 variable), never embedded in the registry. The adapter retries transient HTTP
@@ -175,8 +177,7 @@ runs and reports. `projects/` is gitignored because corpora may hold client data
 
 - `end_to_end`: each system retrieves and generates with its own stack.
 - `fixed_retrieval`: evidence is cached per dataset and retrieval configuration;
-  the first run fixes it and later candidates receive the same chunks. Set
-  `retrieval_system_id` to choose which system provides that evidence.
+  every candidate receives chunks from the explicit `retrieval_system_id`.
 - `gold_context`: generation receives only the gold excerpts; it measures the
   ceiling of the LLM. The dataset needs `gold_spans.text` or a registered corpus.
 

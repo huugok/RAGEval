@@ -134,6 +134,7 @@ def test_fixed_retrieval_reuses_identical_evidence(tmp_path: Path) -> None:
         "system_id": "candidate-a",
         "dataset_id": "fixed",
         "comparison_mode": "fixed_retrieval",
+        "retrieval_system_id": "candidate-a",
     }
     first, _ = platform.run_experiment(
         ExperimentConfig(

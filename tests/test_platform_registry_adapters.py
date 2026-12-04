@@ -328,22 +328,28 @@ def test_http_adapter_forwards_non_secret_candidate_model_config(
             transport=httpx.MockTransport(handler)
         ),
     )
-    adapter = HTTPSystemAdapter(http_spec())
-    adapter.configure(
-        ExperimentConfig(
-            system_id="external-test",
-            dataset_id="gold",
-            models=ModelsConfig(
-                llm=ModelSpec(
-                    provider="openai-compatible",
-                    model="candidate-model",
-                    base_url="http://provider.test/v1",
-                    api_key_env="RAGEVAL_LLM_KEY",
-                    prompt_template="Q {{QUESTION}}\n{{EVIDENCE}}",
-                )
-            ),
-        )
+    experiment = ExperimentConfig(
+        system_id="external-test",
+        dataset_id="gold",
+        models=ModelsConfig(
+            llm=ModelSpec(
+                provider="openai-compatible",
+                model="candidate-model",
+                base_url="http://provider.test/v1",
+                api_key_env="RAGEVAL_LLM_KEY",
+                prompt_template="Q {{QUESTION}}\n{{EVIDENCE}}",
+            )
+        ),
     )
+    adapter = HTTPSystemAdapter(http_spec())
+    with pytest.raises(ValueError, match="model_override"):
+        adapter.configure(experiment)
+
+    spec = http_spec().model_copy(
+        update={"capabilities": ("retrieve", "generate", "model_override")}
+    )
+    adapter = HTTPSystemAdapter(spec)
+    adapter.configure(experiment)
     evidence = adapter.retrieve("query", 3)
     adapter.generate("query", evidence)
 

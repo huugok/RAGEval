@@ -169,6 +169,49 @@ def test_local_adapter_applies_model_specs_to_runtime_settings(
         )
 
 
+def test_local_adapter_uses_reranker_model_spec_and_env_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[object] = []
+
+    class CapturingPipeline:
+        def __init__(self, settings: object) -> None:
+            captured.append(settings)
+
+    monkeypatch.setattr("rageval.platform.adapters.local.RAGPipeline", CapturingPipeline)
+    monkeypatch.setenv("RAGEVAL_COHERE_KEY", "reranker-secret")
+    spec = SystemSpec(
+        id="runtime-reranker",
+        name="Runtime reranker",
+        kind="local",
+        config={"storage_backend": "memory"},
+    )
+    models_config = ModelsConfig(
+        reranker=ModelSpec(
+            provider="cohere",
+            model="rerank-v4",
+            base_url="https://rerank.example",
+            api_key_env="RAGEVAL_COHERE_KEY",
+        )
+    )
+    LocalSystemAdapter(spec).configure(
+        ExperimentConfig(system_id=spec.id, dataset_id="dataset", models=models_config)
+    )
+    assert captured[0].reranker_provider == "cohere"
+    assert captured[0].reranker_model == "rerank-v4"
+    assert captured[0].reranker_api_key == "reranker-secret"
+
+    with pytest.raises(ValueError, match="disagree"):
+        LocalSystemAdapter(spec).configure(
+            ExperimentConfig(
+                system_id=spec.id,
+                dataset_id="dataset",
+                reranker="none",
+                models=models_config,
+            )
+        )
+
+
 def test_model_spec_rejects_inline_credentials() -> None:
     with pytest.raises(ValidationError):
         ModelSpec(provider="x", model="y", api_key_env="lowercase-name")

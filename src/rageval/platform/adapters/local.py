@@ -11,7 +11,13 @@ from rageval.config import Settings
 from rageval.domain import Chunk, Evidence, QueryFilters, SearchHit
 from rageval.generation import RAGPipeline
 from rageval.platform.adapters.base import GeneratedOutput, RetrievedItem
-from rageval.platform.models import ExperimentConfig, HealthStatus, SystemSpec, digest
+from rageval.platform.models import (
+    ExperimentConfig,
+    HealthStatus,
+    ModelsConfig,
+    SystemSpec,
+    digest,
+)
 
 
 class LocalSystemAdapter:
@@ -26,6 +32,19 @@ class LocalSystemAdapter:
         self._evidence: dict[str, Evidence] = {}
         self._experiment: ExperimentConfig | None = None
         self.index_name = f"ival-{self.spec.id}"
+
+    def _reranker_provider(self, models: ModelsConfig) -> str:
+        configured = (
+            self._experiment.reranker if self._experiment is not None else "lexical"
+        )
+        spec_provider = models.reranker.provider
+        if spec_provider != "lexical":
+            if configured not in {"lexical", spec_provider}:
+                raise ValueError(
+                    "experiment.reranker and models.reranker.provider disagree"
+                )
+            return spec_provider
+        return configured
 
     def _settings(self) -> Settings:
         config = self.config
@@ -60,6 +79,20 @@ class LocalSystemAdapter:
             raise ValueError(f"environment variable {models.embedding.api_key_env} is not set")
         if models.llm.api_key_env and not llm_api_key:
             raise ValueError(f"environment variable {models.llm.api_key_env} is not set")
+        reranker_provider = self._reranker_provider(models)
+        reranker_model = models.reranker.model
+        if (
+            reranker_provider != models.reranker.provider
+            and reranker_model == "lexical-v1"
+        ):
+            reranker_model = ""
+        reranker_api_key = (
+            os.environ.get(models.reranker.api_key_env, "")
+            if models.reranker.api_key_env
+            else os.environ.get("RAG_RERANKER_API_KEY", "")
+        )
+        if models.reranker.api_key_env and not reranker_api_key:
+            raise ValueError(f"environment variable {models.reranker.api_key_env} is not set")
         self.index_name = f"ival-{self.spec.id}-{embed_fingerprint}"
         return Settings(
             storage_backend=str(config.get("storage_backend", "memory")),
@@ -85,11 +118,9 @@ class LocalSystemAdapter:
             llm_prompt_template=models.llm.prompt_template,
             llm_input_price_per_1k=models.llm.input_price_per_1k,
             llm_output_price_per_1k=models.llm.output_price_per_1k,
-            reranker_model=models.reranker.model,
+            reranker_model=reranker_model,
             reranker_base_url=models.reranker.base_url,
-            reranker_api_key=os.environ.get(models.reranker.api_key_env, "")
-            if models.reranker.api_key_env
-            else "",
+            reranker_api_key=reranker_api_key,
             log_json=False,
         )
 
@@ -102,7 +133,7 @@ class LocalSystemAdapter:
                 "top_k": config.top_k,
                 "candidate_k": max(30, config.top_k * 2),
                 "hybrid_alpha": config.alpha,
-                "reranker_provider": config.reranker,
+                "reranker_provider": self._reranker_provider(config.models),
                 "min_rerank_score": config.min_rerank_score,
             }
         )
@@ -193,7 +224,9 @@ class LocalSystemAdapter:
                         self._experiment.retrieval_mode if self._experiment else "hybrid"
                     ),
                     "reranker_provider": (
-                        self._experiment.reranker if self._experiment else "lexical"
+                        self._reranker_provider(self._experiment.models)
+                        if self._experiment
+                        else "lexical"
                     ),
                 }
             )

@@ -14,6 +14,7 @@ class SystemRegisterRequest(BaseModel):
     name: str
     kind: Literal["local", "http"]
     config: dict[str, Any] = Field(default_factory=dict)
+    capabilities: tuple[str, ...] = ("retrieve", "generate")
     description: str = ""
 
 

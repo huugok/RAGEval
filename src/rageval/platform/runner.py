@@ -203,17 +203,27 @@ class ExperimentRunner:
                     f"gold_context needs gold text for cases: {', '.join(missing[:5])}",
                     "add gold_spans.text or register the dataset with its corpus",
                 )
+        if config.comparison_mode == "fixed_retrieval" and not config.retrieval_system_id:
+            raise ExperimentError(
+                "fixed_retrieval requires an explicit retrieval_system_id",
+                "register one reference retrieval system and pass --retrieval-system",
+            )
         adapter = make_adapter(system)
         adapter.configure(config)
         retrieval_adapter = adapter
         retrieval_version = ""
-        if config.retrieval_system_id and config.retrieval_system_id != config.system_id:
+        if config.retrieval_system_id:
             try:
-                retrieval_spec = self.systems.get(config.retrieval_system_id)
+                retrieval_spec = (
+                    system
+                    if config.retrieval_system_id == config.system_id
+                    else self.systems.get(config.retrieval_system_id)
+                )
             except Exception as exc:
                 raise ExperimentError(str(exc), "register the retrieval system first") from exc
-            retrieval_adapter = make_adapter(retrieval_spec)
-            retrieval_adapter.configure(config)
+            if config.retrieval_system_id != config.system_id:
+                retrieval_adapter = make_adapter(retrieval_spec)
+                retrieval_adapter.configure(config)
             retrieval_version = digest(
                 json.dumps(
                     {

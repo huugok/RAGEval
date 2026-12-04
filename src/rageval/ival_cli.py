@@ -52,6 +52,13 @@ def build_parser() -> argparse.ArgumentParser:
     register.add_argument("--kind", choices=["local", "http"], required=True)
     register.add_argument("--config-json", default="{}")
     register.add_argument("--description", default="")
+    register.add_argument(
+        "--capability",
+        action="append",
+        choices=["model_override"],
+        default=[],
+        help="optional adapter capability to enable",
+    )
     sys_sub.add_parser("list")
     health = sys_sub.add_parser("health")
     health.add_argument("system_id")
@@ -211,6 +218,9 @@ def main(argv: list[str] | None = None) -> int:
                     kind=args.kind,
                     description=args.description,
                     config=_config_from_args(args),
+                    capabilities=tuple(
+                        dict.fromkeys(("retrieve", "generate", *args.capability))
+                    ),
                 )
                 return emit(platform.register_system(spec).model_dump(mode="json"))
             if args.action == "list":

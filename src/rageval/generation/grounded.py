@@ -208,6 +208,8 @@ class GroundedGenerator:
                 evidence=list(evidence),
                 latency_ms=latency_ms,
                 cost_usd=result.cost_usd,
+                tokens_in=result.tokens_in,
+                tokens_out=result.tokens_out,
                 provider=self.provider.name,
             )
 
@@ -220,5 +222,7 @@ class GroundedGenerator:
             evidence=list(evidence),
             latency_ms=latency_ms,
             cost_usd=result.cost_usd,
+            tokens_in=result.tokens_in,
+            tokens_out=result.tokens_out,
             provider=self.provider.name,
         )

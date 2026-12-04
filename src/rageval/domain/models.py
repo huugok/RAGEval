@@ -181,6 +181,8 @@ class Answer(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
     latency_ms: float = 0.0
     cost_usd: float = 0.0
+    tokens_in: int = 0
+    tokens_out: int = 0
     provider: str = ""
 
     @field_validator("confidence")

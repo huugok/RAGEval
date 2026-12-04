@@ -75,7 +75,7 @@ class OpenAICompatibleLLMProvider:
         base_url: str,
         model: str,
         api_key: str = "",
-        temperature: float = 0.0,
+        temperature: float | None = 0.0,
         documents: dict[str, Document] | None = None,
         max_context_chars: int = 6000,
         prompt_template: str = "",
@@ -114,12 +114,21 @@ class OpenAICompatibleLLMProvider:
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": prompt},
             ],
-            "temperature": request.temperature,
         }
+        if request.temperature is not None:
+            body["temperature"] = request.temperature
         if request.max_tokens:
             body["max_tokens"] = request.max_tokens
         for key, value in request.parameters.items():
-            if key not in {"model", "messages", "temperature", "max_tokens"}:
+            if key in {"model", "messages", "temperature", "max_tokens"}:
+                continue
+            if (
+                key == "effort"
+                and "reasoning_effort" not in request.parameters
+                and "reasoning" not in request.parameters
+            ):
+                body["reasoning_effort"] = value
+            else:
                 body[key] = value
         for attempt in range(self.retries + 1):
             try:
@@ -144,12 +153,16 @@ class OpenAICompatibleLLMProvider:
             time.sleep(min(0.1 * (attempt + 1), 0.5))
         text = payload["choices"][0]["message"]["content"].strip()
         usage = payload.get("usage", {})
-        tokens_in = int(usage.get("prompt_tokens", 0))
-        tokens_out = int(usage.get("completion_tokens", 0))
-        cost = (
-            tokens_in / 1000 * self.input_price_per_1k
-            + tokens_out / 1000 * self.output_price_per_1k
-        )
+        tokens_in = int(usage.get("prompt_tokens", usage.get("input_tokens", 0)))
+        tokens_out = int(usage.get("completion_tokens", usage.get("output_tokens", 0)))
+        raw_cost = usage.get("cost")
+        if isinstance(raw_cost, (int, float)) and raw_cost >= 0:
+            cost = float(raw_cost)
+        else:
+            cost = (
+                tokens_in / 1000 * self.input_price_per_1k
+                + tokens_out / 1000 * self.output_price_per_1k
+            )
         return GenerationResult(text, cost, tokens_in, tokens_out)
 
 
@@ -159,7 +172,7 @@ def make_llm_provider(
     base_url: str = "",
     model: str = "",
     api_key: str = "",
-    temperature: float = 0.0,
+    temperature: float | None = 0.0,
     documents: dict[str, Document] | None = None,
     max_context_chars: int = 6000,
     prompt_template: str = "",

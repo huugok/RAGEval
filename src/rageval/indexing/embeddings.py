@@ -7,7 +7,7 @@ import itertools
 import math
 import re
 from collections.abc import Sequence
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 import httpx
 
@@ -97,17 +97,24 @@ class OpenAICompatibleEmbeddingProvider:
         if not texts:
             return []
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        body: dict[str, Any] = {"model": self.model, "input": list(texts)}
+        if self.dimension > 0:
+            body["dimensions"] = self.dimension
         with httpx.Client(timeout=self.timeout) as client:
             response = client.post(
                 f"{self.base_url}/embeddings",
                 headers=headers,
-                json={"model": self.model, "input": list(texts)},
+                json=body,
             )
             response.raise_for_status()
             payload = response.json()
         vectors = [item["embedding"] for item in sorted(payload["data"], key=lambda d: d["index"])]
         if len(vectors) != len(texts) or not all(len(v) == len(vectors[0]) for v in vectors):
             raise ValueError("invalid embeddings response shape")
+        if self.dimension > 0 and len(vectors[0]) != self.dimension:
+            raise ValueError(
+                f"embedding dimension mismatch: requested {self.dimension}, got {len(vectors[0])}"
+            )
         if not self.dimension:
             self.dimension = len(vectors[0])
         return vectors
@@ -134,7 +141,22 @@ class SentenceTransformerEmbeddingProvider:
         vectors = self._model.encode(
             list(texts), normalize_embeddings=True, show_progress_bar=False
         )
-        return [vector.tolist() for vector in vectors]
+        result: list[list[float]] = []
+        for vector in vectors:
+            values = vector.tolist()
+            if self.dimension > 0:
+                if len(values) < self.dimension:
+                    raise ValueError(
+                        f"embedding dimension mismatch: requested {self.dimension}, "
+                        f"got {len(values)}"
+                    )
+                if len(values) > self.dimension:
+                    values = values[: self.dimension]
+                    norm = math.sqrt(sum(x * x for x in values))
+                    if norm:
+                        values = [x / norm for x in values]
+            result.append(values)
+        return result
 
 
 def make_embedding_provider(

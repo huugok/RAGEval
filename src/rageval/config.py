@@ -63,7 +63,7 @@ class Settings(BaseSettings):
     llm_base_url: str = ""
     llm_api_key: str = ""
     llm_model: str = ""
-    llm_temperature: float = 0.0
+    llm_temperature: float | None = 0.0
     llm_max_tokens: int = 0
     llm_retries: int = 0
     llm_parameters: dict[str, Any] = {}
@@ -75,24 +75,31 @@ class Settings(BaseSettings):
     max_sentences_per_answer: int = 4
     conflict_margin: float = 0.08
 
-    @field_validator("top_k", "candidate_k", "embedding_dim", "chunk_size", "reranker_top_n")
+    @field_validator("top_k", "candidate_k", "chunk_size", "reranker_top_n")
     @classmethod
     def positive_int(cls, value: int) -> int:
         if value < 1:
             raise ValueError("value must be >= 1")
         return value
 
-    @field_validator("chunk_overlap", "min_chunk_chars")
+    @field_validator("embedding_dim", "chunk_overlap", "min_chunk_chars")
     @classmethod
     def non_negative_int(cls, value: int) -> int:
         if value < 0:
             raise ValueError("value must be >= 0")
         return value
 
-    @field_validator("hybrid_alpha", "min_confidence", "min_rerank_score", "llm_temperature")
+    @field_validator("hybrid_alpha", "min_confidence", "min_rerank_score")
     @classmethod
     def unit_float(cls, value: float) -> float:
         if not 0.0 <= value <= 1.0:
+            raise ValueError("value must be between 0 and 1")
+        return value
+
+    @field_validator("llm_temperature")
+    @classmethod
+    def valid_llm_temperature(cls, value: float | None) -> float | None:
+        if value is not None and not 0.0 <= value <= 1.0:
             raise ValueError("value must be between 0 and 1")
         return value
 
@@ -130,6 +137,8 @@ class Settings(BaseSettings):
             raise ValueError("candidate_k must be >= top_k")
         if self.chunk_overlap >= self.chunk_size:
             raise ValueError("chunk_overlap must be smaller than chunk_size")
+        if self.embedding_provider == "hashing" and self.embedding_dim < 8:
+            raise ValueError("hashing embedding_dim must be >= 8")
         if self.storage_backend == "postgres" and not self.database_url:
             raise ValueError("database_url is required for the postgres backend")
         if self.embedding_provider == "openai-compatible" and not self.embedding_base_url:

@@ -30,6 +30,7 @@ class LocalSystemAdapter:
         self.config = spec.config
         self._pipeline: RAGPipeline | None = None
         self._evidence: dict[str, Evidence] = {}
+        self._last_candidates: list[RetrievedItem] = []
         self._experiment: ExperimentConfig | None = None
         self.index_name = f"ival-{self.spec.id}"
 
@@ -61,9 +62,14 @@ class LocalSystemAdapter:
             raise ValueError(f"unsupported local LLM provider: {llm_provider}")
         if llm_provider == "openai-compatible" and not models.llm.base_url:
             raise ValueError("openai-compatible LLM requires models.llm.base_url")
+        default_dim = config.get("embedding_dim", 384 if embedding_provider == "hashing" else 0)
         dimension = int(
-            models.embedding.parameters.get("dimension", config.get("embedding_dim", 384))
+            models.embedding.parameters.get(
+                "dimensions", models.embedding.parameters.get("dimension", default_dim)
+            )
         )
+        raw_temp = models.llm.parameters.get("temperature", 0.0)
+        llm_temperature = float(raw_temp) if raw_temp is not None else None
         embed_fingerprint = digest(
             f"{models.embedding.fingerprint}|{dimension}"
         )[:10]
@@ -107,7 +113,7 @@ class LocalSystemAdapter:
             llm_base_url=models.llm.base_url,
             llm_api_key=llm_api_key,
             llm_model=models.llm.model if llm_provider != "extractive" else "",
-            llm_temperature=float(models.llm.parameters.get("temperature", 0.0)),
+            llm_temperature=llm_temperature,
             llm_max_tokens=models.llm.max_tokens,
             llm_retries=models.llm.retries,
             llm_parameters={
@@ -166,6 +172,21 @@ class LocalSystemAdapter:
             mode=self._experiment.retrieval_mode if self._experiment else None,
             filters=QueryFilters(metadata=filters or {}),
         )
+        self._last_candidates = [
+            RetrievedItem(
+                chunk_id=hit.chunk.id,
+                text=hit.chunk.text,
+                score=round(hit.score, 6),
+                document_id=hit.chunk.document_id,
+                source_uri=(
+                    self.pipeline.store.documents[hit.chunk.document_id].source_uri
+                    if hit.chunk.document_id in self.pipeline.store.documents
+                    else ""
+                ),
+                metadata=dict(hit.chunk.metadata),
+            )
+            for hit in hits
+        ]
         evidence = self.pipeline.reranking.rerank(query, hits)
         self._evidence = {item.hit.chunk.id: item for item in evidence}
         items: list[RetrievedItem] = []
@@ -183,6 +204,10 @@ class LocalSystemAdapter:
                 )
             )
         return items
+
+    def last_candidates(self) -> list[RetrievedItem]:
+        """Return the pre-rerank candidate pool from the most recent retrieve()."""
+        return list(self._last_candidates)
 
     def generate(self, query: str, evidence: Sequence[RetrievedItem]) -> GeneratedOutput:
         selected: list[Evidence] = []
@@ -210,8 +235,8 @@ class LocalSystemAdapter:
             citations=tuple(citation.chunk_id for citation in answer.citations),
             confidence=answer.confidence,
             abstained=answer.abstained,
-            tokens_in=0,
-            tokens_out=0,
+            tokens_in=answer.tokens_in,
+            tokens_out=answer.tokens_out,
             cost_usd=answer.cost_usd,
             provider=answer.provider,
         )

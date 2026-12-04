@@ -322,6 +322,28 @@ class ExperimentRunner:
                         }
                     )
                     retrieved = [item.chunk_id for item in items]
+                    post_recall = recall_at_k(retrieved, relevant, config.top_k)
+                    post_ndcg = ndcg_at_k(retrieved, relevant, config.top_k)
+                    pre_recall: float | None = None
+                    pre_ndcg: float | None = None
+                    rerank_gain: float | None = None
+                    if (
+                        config.comparison_mode == "end_to_end"
+                        and hasattr(retrieval_adapter, "last_candidates")
+                    ):
+                        pre_items = retrieval_adapter.last_candidates()
+                        if pre_items:
+                            pre_relevant, _, _ = resolve_relevant(
+                                case,
+                                pre_items,
+                                config.top_k,
+                                corpus_source=dataset.corpus_source,
+                                gold_span_overlap=config.gold_span_overlap,
+                            )
+                            pre_ids = [item.chunk_id for item in pre_items]
+                            pre_recall = recall_at_k(pre_ids, pre_relevant, config.top_k)
+                            pre_ndcg = ndcg_at_k(pre_ids, pre_relevant, config.top_k)
+                            rerank_gain = round(post_ndcg - pre_ndcg, 6)
 
                     generate_started = time.perf_counter()
                     output = adapter.generate(case.query, items)
@@ -362,10 +384,13 @@ class ExperimentRunner:
                             retrieved_ids=retrieved,
                             relevant_ids=relevant_ids,
                             relevance_method=relevance_method,
-                            recall_at_k=recall_at_k(retrieved, relevant, config.top_k),
+                            recall_at_k=post_recall,
                             precision_at_k=precision_at_k(retrieved, relevant, config.top_k),
                             mrr=reciprocal_rank(retrieved, relevant),
-                            ndcg_at_k=ndcg_at_k(retrieved, relevant, config.top_k),
+                            ndcg_at_k=post_ndcg,
+                            pre_rerank_recall_at_k=pre_recall,
+                            pre_rerank_ndcg_at_k=pre_ndcg,
+                            rerank_ndcg_gain=rerank_gain,
                             faithfulness=answer_faithfulness(answer),
                             answer_relevance=answer_relevance(answer, facts),
                             required_fact_count=len(case.required_facts),
@@ -411,7 +436,7 @@ class ExperimentRunner:
                                     }
                                     for item in items
                                 ]
-                                if config.models.judge.provider != "disabled"
+                                if config.models.effective_judges
                                 else []
                             ),
                         )
@@ -473,6 +498,31 @@ class ExperimentRunner:
             "cost_per_query_usd": mean([item.cost_usd for item in results]),
             "cost_total_usd": sum(item.cost_usd for item in results),
         }
+        pre_rerank_cases = [
+            item for item in results if item.pre_rerank_recall_at_k is not None
+        ]
+        if pre_rerank_cases:
+            metrics["pre_rerank_recall_at_k"] = mean(
+                [
+                    float(item.pre_rerank_recall_at_k)
+                    for item in pre_rerank_cases
+                    if item.pre_rerank_recall_at_k is not None
+                ]
+            )
+            metrics["pre_rerank_ndcg_at_k"] = mean(
+                [
+                    float(item.pre_rerank_ndcg_at_k)
+                    for item in pre_rerank_cases
+                    if item.pre_rerank_ndcg_at_k is not None
+                ]
+            )
+            metrics["rerank_ndcg_gain"] = mean(
+                [
+                    float(item.rerank_ndcg_gain)
+                    for item in pre_rerank_cases
+                    if item.rerank_ndcg_gain is not None
+                ]
+            )
         unsafe_cases = [
             item for item in results if item.expected_behavior == "refuse_unsafe"
         ]

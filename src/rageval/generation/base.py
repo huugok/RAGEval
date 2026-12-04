@@ -15,7 +15,7 @@ class GenerationRequest:
     query: str
     evidence: tuple[Evidence, ...]
     max_sentences: int = 4
-    temperature: float = 0.0
+    temperature: float | None = 0.0
     max_tokens: int = 0
     parameters: dict[str, object] = field(default_factory=dict)
 

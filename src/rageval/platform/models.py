@@ -164,9 +164,36 @@ class ModelsConfig(BaseModel):
     judge: ModelSpec = Field(
         default_factory=lambda: ModelSpec(provider="disabled", model="disabled")
     )
+    judges: list[ModelSpec] = Field(default_factory=list)
     prompt_hash: str = ""
     judge_hash: str = ""
     rubric_hash: str = ""
+
+    @property
+    def effective_judges(self) -> list[ModelSpec]:
+        if self.judges:
+            return [item for item in self.judges if item.provider != "disabled"]
+        if self.judge.provider != "disabled":
+            return [self.judge]
+        return []
+
+    @staticmethod
+    def _validate_judge_spec(spec: ModelSpec) -> str:
+        if spec.provider not in {"disabled", "openai-compatible", "claude-cli"}:
+            raise ValueError("judge provider must be disabled, openai-compatible, or claude-cli")
+        if spec.provider == "openai-compatible" and not spec.base_url:
+            raise ValueError("openai-compatible judge requires base_url")
+        if spec.provider == "claude-cli" and spec.api_key_env:
+            raise ValueError("claude-cli judge uses the subscription, not an API key")
+        temp = spec.parameters.get("temperature", 0)
+        if temp is not None and temp != 0:
+            raise ValueError("judge temperature must be 0 or null")
+        if spec.prompt_template and "{{INPUT_JSON}}" not in spec.prompt_template:
+            raise ValueError("judge prompt_template must include {{INPUT_JSON}}")
+        if spec.provider == "disabled":
+            return ""
+        prompt_hash = digest(spec.prompt_template or DEFAULT_JUDGE_PROMPT)
+        return digest(f"{JUDGE_PROMPT_VERSION}|{spec.fingerprint}|{prompt_hash}")
 
     @model_validator(mode="after")
     def hash_prompt(self) -> ModelsConfig:
@@ -177,21 +204,15 @@ class ModelsConfig(BaseModel):
             or "{{EVIDENCE}}" not in self.llm.prompt_template
         ):
             raise ValueError("LLM prompt_template must include {{QUESTION}} and {{EVIDENCE}}")
-        if self.judge.provider not in {"disabled", "openai-compatible", "claude-cli"}:
-            raise ValueError("judge provider must be disabled, openai-compatible, or claude-cli")
-        if self.judge.provider == "openai-compatible" and not self.judge.base_url:
-            raise ValueError("openai-compatible judge requires base_url")
-        if self.judge.provider == "claude-cli" and self.judge.api_key_env:
-            raise ValueError("claude-cli judge uses the subscription, not an API key")
-        if self.judge.parameters.get("temperature", 0) != 0:
-            raise ValueError("judge temperature must be 0")
-        if self.judge.prompt_template and "{{INPUT_JSON}}" not in self.judge.prompt_template:
-            raise ValueError("judge prompt_template must include {{INPUT_JSON}}")
-        if self.judge.provider != "disabled" and not self.judge_hash:
-            prompt_hash = digest(self.judge.prompt_template or DEFAULT_JUDGE_PROMPT)
-            self.judge_hash = digest(
-                f"{JUDGE_PROMPT_VERSION}|{self.judge.fingerprint}|{prompt_hash}"
-            )
+        single_hash = self._validate_judge_spec(self.judge)
+        panel_hashes = [self._validate_judge_spec(item) for item in self.judges]
+        if not self.judge_hash:
+            if self.judges:
+                active_hashes = [item for item in panel_hashes if item]
+                if active_hashes:
+                    self.judge_hash = digest("|".join(active_hashes))
+            elif single_hash:
+                self.judge_hash = single_hash
         return self
 
 
@@ -240,6 +261,9 @@ class CaseResult(BaseModel):
     precision_at_k: float = 0.0
     mrr: float = 0.0
     ndcg_at_k: float = 0.0
+    pre_rerank_recall_at_k: float | None = None
+    pre_rerank_ndcg_at_k: float | None = None
+    rerank_ndcg_gain: float | None = None
     faithfulness: float = 0.0
     answer_relevance: float = 0.0
     required_fact_count: int = 0
@@ -285,6 +309,9 @@ class ComparisonResult(BaseModel):
     deltas: dict[str, float] = Field(default_factory=dict)
     improvements: list[str] = Field(default_factory=list)
     regressions: list[str] = Field(default_factory=list)
+    statistical_deltas: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    case_outcomes: dict[str, int] = Field(default_factory=dict)
+    by_intent: dict[str, dict[str, float]] = Field(default_factory=dict)
     generated_at: str = Field(default_factory=utc_now)
 
 

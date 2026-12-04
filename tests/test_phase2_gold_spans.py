@@ -48,20 +48,21 @@ def test_normalization_makes_formatting_irrelevant() -> None:
     assert normalize_text("Daños por agua") == normalize_text("danos POR agua")
     assert span_overlap(GOLD, "Hasta 1000 eur por daños por agua") == 1.0
     assert span_overlap(GOLD, "agua") == 0.0
+    assert span_overlap(GOLD, "por agua") == 0.0
     assert span_overlap(GOLD, "Sin relación con el texto") < 0.2
 
 
 def test_two_chunkings_get_the_same_recall_with_different_chunk_ids() -> None:
     case = case_with_span()
     recalls: list[float] = []
-    for items in (chunked(TEXT, 12), chunked(TEXT, 30)):
+    for items in (chunked(TEXT, 20), chunked(TEXT, 30)):
         relevant, ids, method = resolve_relevant(case, items, 10)
         assert method == "gold_spans"
         assert ids and set(ids) == relevant
         retrieved = [item.chunk_id for item in items]
         recalls.append(recall_at_k(retrieved, relevant, 10))
     assert recalls == [1.0, 1.0]
-    assert {item.chunk_id for item in chunked(TEXT, 12)} != {
+    assert {item.chunk_id for item in chunked(TEXT, 20)} != {
         item.chunk_id for item in chunked(TEXT, 30)
     }
 

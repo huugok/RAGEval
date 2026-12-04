@@ -17,6 +17,9 @@ from typing import Protocol
 from rageval.evaluation.datasets import GoldSpan
 from rageval.evaluation.text import normalize_text
 
+_OVERLAP_STOPWORDS = {"a", "al", "and", "de", "del", "el", "en", "for", "la", "las",
+                      "los", "of", "por", "the", "to", "un", "una", "y"}
+
 
 class RetrievedLike(Protocol):
     """The retrieval fields needed to judge relevance."""
@@ -35,21 +38,23 @@ class RetrievedLike(Protocol):
 
 
 def span_overlap(gold: str, candidate: str) -> float:
-    """Share of the shorter token sequence in the longest contiguous match.
+    """Share of the shorter normalized passage in the longest contiguous match.
 
     Using the shorter passage keeps the judgement stable when a gold span is
-    split across chunks. At least two matching tokens are required so a
-    one-word chunk cannot become relevant solely by matching a common word.
+    split across chunks. The match must include at least two content tokens so
+    a tiny chunk cannot become relevant solely by matching one common word.
     """
-    expected = normalize_text(gold).split()
-    actual = normalize_text(candidate).split()
+    expected = normalize_text(gold)
+    actual = normalize_text(candidate)
     shorter = min(len(expected), len(actual))
-    if shorter < 2:
+    if shorter == 0:
         return 0.0
     match = SequenceMatcher(None, expected, actual, autojunk=False).find_longest_match(
         0, len(expected), 0, len(actual)
     )
-    return match.size / shorter if match.size >= 2 else 0.0
+    matched_tokens = expected[match.a : match.a + match.size].split()
+    content_tokens = sum(token not in _OVERLAP_STOPWORDS for token in matched_tokens)
+    return match.size / shorter if content_tokens >= 2 else 0.0
 
 
 def _document_key(value: str) -> str:

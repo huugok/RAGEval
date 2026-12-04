@@ -139,14 +139,29 @@ def build_parser() -> argparse.ArgumentParser:
     scorecard = sub.add_parser("scorecard", help="score one experiment with the rubric")
     scorecard.add_argument("experiment_id")
     scorecard.add_argument("--rubric", default="")
+    scorecard.add_argument("--project", default="")
 
     leaderboard = sub.add_parser("leaderboard", help="rank experiments")
     leaderboard.add_argument("--experiments", default="", help="comma-separated ids")
     leaderboard.add_argument("--rubric", default="")
+    leaderboard.add_argument("--project", default="")
 
     decide = sub.add_parser("decide", help="choose a winner or declare a tie")
     decide.add_argument("--experiments", required=True, help="comma-separated ids")
     decide.add_argument("--rubric", default="")
+    decide.add_argument("--project", default="")
+
+    judge = sub.add_parser("judge", help="evaluate and calibrate the LLM judge")
+    judge_sub = judge.add_subparsers(dest="action", required=True)
+    judge_get = judge_sub.add_parser("get", help="read cached judge verdicts")
+    judge_get.add_argument("experiment_id")
+    judge_run = judge_sub.add_parser("run", help="judge one experiment pointwise")
+    judge_run.add_argument("experiment_id")
+    judge_run.add_argument("--project", default="")
+    judge_calibrate = judge_sub.add_parser("calibrate", help="compare against human labels")
+    judge_calibrate.add_argument("experiment_id")
+    judge_calibrate.add_argument("--project", required=True)
+    judge_calibrate.add_argument("--labels", required=True)
 
     return parser
 
@@ -303,13 +318,20 @@ def main(argv: list[str] | None = None) -> int:
                 platform.compare(args.baseline_id, args.candidate_id).model_dump(mode="json")
             )
         if args.group == "scorecard":
-            return emit(platform.scorecard(args.experiment_id, args.rubric))
+            return emit(platform.scorecard(args.experiment_id, args.rubric, args.project))
         if args.group == "leaderboard":
             ids = [item for item in args.experiments.split(",") if item]
-            return emit(platform.leaderboard(ids or None, args.rubric))
+            return emit(platform.leaderboard(ids or None, args.rubric, args.project))
         if args.group == "decide":
             ids = [item for item in args.experiments.split(",") if item]
-            return emit(platform.decide(ids, args.rubric))
+            return emit(platform.decide(ids, args.rubric, args.project))
+        if args.group == "judge":
+            if args.action == "get":
+                return emit(platform.get_judge_report(args.experiment_id))
+            if args.action == "run":
+                return emit(platform.judge_experiment(args.experiment_id, args.project))
+            if args.action == "calibrate":
+                return emit(platform.calibrate_judge(args.experiment_id, args.project, args.labels))
     except PlatformException as exc:
         return emit(exc.as_dict(), 4 if isinstance(exc, NotFoundError) else 2)
     except (ValueError, json.JSONDecodeError, OSError) as exc:

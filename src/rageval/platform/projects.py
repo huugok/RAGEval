@@ -22,6 +22,10 @@ DEFAULT_RUBRIC: dict[str, Any] = {
         "retrieval_ndcg": 0.10,
         "citation_validity": 0.10,
         "conversation": 0.10,
+        "judge_correctness": 0.10,
+        "judge_faithfulness": 0.10,
+        "judge_usefulness": 0.05,
+        "judge_tone": 0.05,
     },
     "gates": {
         "forbidden_claims_rate": {"max": 0.0},

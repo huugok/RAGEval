@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from rageval.evaluation.judge import (
+    CalibrationLabel,
+    calibrate_report,
+    evaluate_experiment,
+)
 from rageval.logging import get_logger
 from rageval.platform.adapters import make_adapter
 from rageval.platform.comparison import compare
 from rageval.platform.dataset_factory import DatasetFactory
+from rageval.platform.errors import NotFoundError, ValidationError
 from rageval.platform.feedback import build_feedback
 from rageval.platform.models import (
     ComparisonResult,
@@ -52,6 +59,9 @@ MANIFEST: dict[str, Any] = {
         "GET /v1/experiments/{id}/scorecard for rubric scoring",
         "GET /v1/leaderboard to rank candidates",
         "POST /v1/decide for a deterministic winner or tie",
+        "POST /v1/judge/{id} to evaluate answers with the configured LLM judge",
+        "GET /v1/experiments/{id}/judge for cached pointwise verdicts",
+        "`ival judge calibrate` to measure agreement with human labels",
     ],
     "endpoints": [
         "GET /v1/manifest",
@@ -68,6 +78,8 @@ MANIFEST: dict[str, Any] = {
         "GET /v1/experiments/{id}/scorecard",
         "GET /v1/leaderboard",
         "POST /v1/decide",
+        "POST /v1/judge/{experiment_id}",
+        "GET /v1/experiments/{id}/judge",
     ],
     "error_codes": [
         "validation_error",
@@ -91,6 +103,22 @@ class IvalPlatform:
         self.store = ExperimentStore(self.root)
         self.reports = ReportStore(self.root)
         self.runner = ExperimentRunner(self.systems, self.datasets)
+
+    def _apply_project_calibration(self, report: dict[str, Any], project_id: str) -> dict[str, Any]:
+        calibration = self.reports.get_judge_calibration(project_id, report["judge_hash"])
+        report["reliability"] = (
+            calibration["reliability"]
+            if calibration
+            else {
+                "status": "uncalibrated",
+                "reliable": False,
+                "cohen_kappa": None,
+                "by_dimension": {},
+                "label_count": 0,
+            }
+        )
+        report["calibration_project_id"] = project_id
+        return report
 
     @staticmethod
     def manifest() -> dict[str, Any]:
@@ -190,9 +218,7 @@ class IvalPlatform:
         )
         return spec.model_dump(mode="json")
 
-    def run_experiment(
-        self, config: ExperimentConfig
-    ) -> tuple[ExperimentResult, FeedbackReport]:
+    def run_experiment(self, config: ExperimentConfig) -> tuple[ExperimentResult, FeedbackReport]:
         result, trace = self.runner.run(config)
         feedback = build_feedback(result)
         self.store.save(result, feedback, trace)
@@ -203,6 +229,80 @@ class IvalPlatform:
             artifacts=result.artifacts,
         )
         return result, feedback
+
+    def judge_experiment(self, experiment_id: str, project_id: str = "") -> dict[str, Any]:
+        if project_id:
+            self.projects.get(project_id)
+        result = self.store.get(experiment_id)
+        if result.config.models.judge.provider == "disabled":
+            raise ValidationError(
+                "this experiment has no judge configured",
+                "rerun it with a models.judge configuration",
+            )
+        dataset = self.datasets.load_cases(result.config.dataset_id)
+        report = evaluate_experiment(self.root, result, dataset)
+        if project_id:
+            report = self._apply_project_calibration(report, project_id)
+        self.reports.save_judge(report)
+        return report
+
+    def calibrate_judge(
+        self,
+        experiment_id: str,
+        project_id: str,
+        labels_path: str | Path,
+    ) -> dict[str, Any]:
+        self.projects.get(project_id)
+        source = Path(labels_path).expanduser()
+        if not source.is_file():
+            raise NotFoundError(f"calibration labels not found: {source}")
+        labels_content = source.read_text(encoding="utf-8")
+        labels: list[CalibrationLabel] = []
+        for line_number, line in enumerate(labels_content.splitlines(), 1):
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            try:
+                labels.append(CalibrationLabel.model_validate_json(line))
+            except ValueError as exc:
+                raise ValidationError(
+                    f"invalid calibration label at {source}:{line_number}: {exc}"
+                ) from exc
+        if len(labels) < 30:
+            raise ValidationError(
+                f"calibration requires at least 30 human labels; got {len(labels)}",
+                "add at least 30 distinct labeled cases",
+            )
+        if len({label.case_id for label in labels}) < 30:
+            raise ValidationError("calibration requires 30 distinct manually labeled cases")
+        report = self.judge_experiment(experiment_id)
+        try:
+            calibrated = calibrate_report(report, labels)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        reliability = {
+            **calibrated["reliability"],
+            "labels_hash": digest(labels_content),
+        }
+        calibrated["reliability"] = reliability
+        calibration = {
+            "project_id": project_id,
+            "experiment_id": experiment_id,
+            "judge_hash": report["judge_hash"],
+            "reliability": reliability,
+        }
+        self.reports.save_judge_calibration(project_id, report["judge_hash"], calibration)
+        calibrated["calibration_project_id"] = project_id
+        self.reports.save_judge(calibrated)
+        return calibration
+
+    def get_judge_report(self, experiment_id: str) -> dict[str, Any]:
+        report = self.reports.get_judge(experiment_id)
+        if report is None:
+            raise NotFoundError(
+                f"no judge report for experiment '{experiment_id}'",
+                "run 'ival judge run' first",
+            )
+        return report
 
     def get_experiment(self, experiment_id: str) -> ExperimentResult:
         return self.store.get(experiment_id)
@@ -219,9 +319,19 @@ class IvalPlatform:
             self.store.get(candidate_id),
         )
 
-    def scorecard(self, experiment_id: str, rubric_path: str = "") -> dict[str, Any]:
+    def scorecard(
+        self,
+        experiment_id: str,
+        rubric_path: str = "",
+        project_id: str = "",
+    ) -> dict[str, Any]:
         result = self.store.get(experiment_id)
-        card = build_scorecard(result, load_rubric(rubric_path))
+        judge_report = self.reports.get_judge(experiment_id)
+        if project_id:
+            self.projects.get(project_id)
+            if judge_report:
+                judge_report = self._apply_project_calibration(judge_report, project_id)
+        card = build_scorecard(result, load_rubric(rubric_path), judge_report)
         self.reports.save_scorecard(card)
         return card
 
@@ -229,13 +339,14 @@ class IvalPlatform:
         self,
         experiment_ids: Sequence[str] | None = None,
         rubric_path: str = "",
+        project_id: str = "",
     ) -> dict[str, Any]:
         ids = (
             list(experiment_ids)
             if experiment_ids is not None
             else [item["experiment_id"] for item in self.store.list()]
         )
-        cards = [self.scorecard(experiment_id, rubric_path) for experiment_id in ids]
+        cards = [self.scorecard(experiment_id, rubric_path, project_id) for experiment_id in ids]
         payload = build_leaderboard(cards)
         self.reports.save_leaderboard(payload)
         return payload
@@ -244,15 +355,36 @@ class IvalPlatform:
         self,
         experiment_ids: Sequence[str],
         rubric_path: str = "",
+        project_id: str = "",
     ) -> dict[str, Any]:
         rubric = load_rubric(rubric_path)
         cards: list[dict[str, Any]] = []
         hashes: dict[str, str] = {}
         for experiment_id in experiment_ids:
             result = self.store.get(experiment_id)
-            cards.append(build_scorecard(result, rubric))
+            judge_report = self.reports.get_judge(experiment_id)
+            if project_id:
+                self.projects.get(project_id)
+                if judge_report:
+                    judge_report = self._apply_project_calibration(judge_report, project_id)
+            cards.append(build_scorecard(result, rubric, judge_report))
+            judge_payload: dict[str, Any] = {
+                "result": result.model_dump(mode="json", exclude={"generated_at", "artifacts"}),
+                "judge_report": judge_report,
+            }
+            if project_id and judge_report:
+                calibration = self.reports.get_judge_calibration(
+                    project_id, judge_report["judge_hash"]
+                )
+                if calibration:
+                    judge_payload["calibration"] = calibration
             hashes[experiment_id] = digest(
-                result.model_dump_json(exclude={"generated_at", "artifacts"})
+                json.dumps(
+                    judge_payload,
+                    sort_keys=True,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
             )
         payload = build_decision(cards, rubric, hashes)
         self.reports.save_decision(payload)

@@ -11,6 +11,7 @@ from rageval.api.v1_schemas import (
     DatasetRegisterRequest,
     DecisionRequest,
     ExperimentRunRequest,
+    JudgeRunRequest,
     SystemRegisterRequest,
 )
 from rageval.platform.models import ExperimentConfig, SystemSpec
@@ -84,16 +85,24 @@ def create_v1_router(platform: IvalPlatform | None = None) -> APIRouter:
     async def compare_experiments(request: CompareRequest) -> dict[str, Any]:
         return platform.compare(request.baseline_id, request.candidate_id).model_dump(mode="json")
 
+    @router.post("/judge/{experiment_id}")
+    async def judge_experiment(experiment_id: str, request: JudgeRunRequest) -> dict[str, Any]:
+        return platform.judge_experiment(experiment_id, request.project_id)
+
+    @router.get("/experiments/{experiment_id}/judge")
+    async def get_judge_report(experiment_id: str) -> dict[str, Any]:
+        return platform.get_judge_report(experiment_id)
+
     @router.get("/experiments/{experiment_id}/scorecard")
-    async def scorecard(experiment_id: str) -> dict[str, Any]:
-        return platform.scorecard(experiment_id)
+    async def scorecard(experiment_id: str, project_id: str = "") -> dict[str, Any]:
+        return platform.scorecard(experiment_id, project_id=project_id)
 
     @router.get("/leaderboard")
-    async def leaderboard() -> dict[str, Any]:
-        return platform.leaderboard()
+    async def leaderboard(project_id: str = "") -> dict[str, Any]:
+        return platform.leaderboard(project_id=project_id)
 
     @router.post("/decide")
     async def decide(request: DecisionRequest) -> dict[str, Any]:
-        return platform.decide(request.experiment_ids, request.rubric_path)
+        return platform.decide(request.experiment_ids, request.rubric_path, request.project_id)
 
     return router

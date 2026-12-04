@@ -326,6 +326,7 @@ class ExperimentRunner:
                     results.append(
                         CaseResult(
                             case_id=case.id,
+                            repetition=repetition,
                             query=case.query,
                             intent=case.intent,
                             answerable=case.answerable,
@@ -362,6 +363,19 @@ class ExperimentRunner:
                             cost_usd=output.cost_usd,
                             answer_text=output.text,
                             citations=list(output.citations),
+                            evidence=(
+                                [
+                                    {
+                                        "chunk_id": item.chunk_id,
+                                        "document_id": item.document_id,
+                                        "source_uri": item.source_uri,
+                                        "text": item.text,
+                                    }
+                                    for item in items
+                                ]
+                                if config.models.judge.provider != "disabled"
+                                else []
+                            ),
                         )
                     )
                 except Exception as exc:  # isolate failures per case

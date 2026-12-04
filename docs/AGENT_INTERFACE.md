@@ -27,13 +27,19 @@ ival experiments run --system my-rag --dataset golden --top-k 10 --mode hybrid \
   --gold-overlap 0.6 \
   --comparison-mode fixed_retrieval --retrieval-system reference-rag \
   --models-json '{"llm":{"provider":"openai-compatible","model":"gpt-x",
-                         "prompt_template":"v1","max_tokens":400,"retries":2}}'
+                         "prompt_template":"v1","max_tokens":400,"retries":2},
+                  "judge":{"provider":"openai-compatible","model":"qwen-judge",
+                           "base_url":"http://localhost:11434/v1"}}'
+ival judge run <experiment_id> --project soporte-acme
+ival judge get <experiment_id>
+ival judge calibrate <experiment_id> --project soporte-acme --labels human.jsonl
 ival feedback <experiment_id>
 ival diagnose <experiment_id>
 ival compare <baseline_id> <candidate_id>
 ival scorecard <experiment_id>
-ival leaderboard
-ival decide --experiments <id1>,<id2>
+ival scorecard <experiment_id> --project soporte-acme
+ival leaderboard --project soporte-acme
+ival decide --experiments <id1>,<id2> --project soporte-acme
 ival experiments get <experiment_id>
 ival experiments list
 ```
@@ -186,6 +192,49 @@ with the winner or a tie, the score differences, the hashes of the artifacts
 used and a textual reason. No timestamps or absolute paths are included, so
 recalculating the same artifacts produces the file byte for byte. Confidence
 intervals are empty until the statistics phase.
+
+## LLM judge
+
+The judge is configured under `models.judge` at experiment creation, so its
+provider, model, declared `family`, prompt and hash are part of the
+`experiment_id`. Supported executors:
+
+- `openai-compatible`: OpenAI Chat Completions-compatible endpoints, including
+  Ollama, vLLM and OpenRouter. Set `base_url`, `model` and optionally
+  `api_key_env`; the secret is read from the environment, never stored.
+- `claude-cli`: runs `claude -p` with the signed-in CLI subscription. It removes
+  `ANTHROPIC_API_KEY` from the child environment and never uses the API key.
+
+Then run `ival judge run <experiment_id>`. Each answer is judged alone on four
+0/1/2 dimensions: correctness against the reference, faithfulness to retrieved
+evidence, usefulness and tone. The judge must provide an exact passage quote
+for every dimension; quotes that do not match retrieved evidence are rejected.
+Verdicts are cached by case, answer, passages, judge and prompt hashes, so
+rejudging the same artifacts does not call the model again. The report warns
+when the judge and candidate share a model family. Different judges can be
+configured for different candidate experiments. Experiment artifacts retain
+retrieved passage text for later judgment; the default `.rageval/` store is
+gitignored. Protect any custom `RAGEVAL_HOME` with the same care as the corpus.
+
+Before judge metrics can affect a score, calibrate against **30 distinct
+human-labeled cases** with `ival judge calibrate`. The JSONL labels contain one
+case and four integer ratings per line:
+
+```json
+{"case_id":"q01","correctness":2,"faithfulness":2,"usefulness":1,"tone":2}
+```
+
+Calibration reports Cohen's kappa per dimension and its macro-average. If any
+dimension falls below 0.6, judge metrics are marked `unreliable`;
+judge-weighted rubric terms are excluded from the score unless all dimensions
+are reliable. Pass `--project` to
+calibration, `scorecard`, `leaderboard` and `decide` to apply that project's
+calibration.
+
+The HTTP API exposes `POST /v1/judge/{experiment_id}` with
+`{"project_id":"soporte-acme"}` and `GET /v1/experiments/{experiment_id}/judge`
+for the stored verdicts. Use the CLI for calibration so the API does not need
+access to an arbitrary local labels file.
 
 ## Rerankers
 

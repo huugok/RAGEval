@@ -9,6 +9,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from rageval.judge_prompt import DEFAULT_JUDGE_PROMPT, JUDGE_PROMPT_VERSION
+
 Severity = Literal["critical", "high", "medium", "low", "info"]
 SystemKind = Literal["local", "http"]
 
@@ -77,6 +79,7 @@ class ModelSpec(BaseModel):
     model: str
     base_url: str = ""
     api_key_env: str = ""
+    family: str = ""
     parameters: dict[str, Any] = Field(default_factory=dict)
     prompt_template: str = ""
     max_tokens: int = Field(default=0, ge=0)
@@ -116,6 +119,9 @@ class ModelsConfig(BaseModel):
     reranker: ModelSpec = Field(
         default_factory=lambda: ModelSpec(provider="lexical", model="lexical-v1")
     )
+    judge: ModelSpec = Field(
+        default_factory=lambda: ModelSpec(provider="disabled", model="disabled")
+    )
     prompt_hash: str = ""
     judge_hash: str = ""
     rubric_hash: str = ""
@@ -124,6 +130,21 @@ class ModelsConfig(BaseModel):
     def hash_prompt(self) -> ModelsConfig:
         if not self.prompt_hash and self.llm.prompt_template:
             self.prompt_hash = digest(self.llm.prompt_template)
+        if self.judge.provider not in {"disabled", "openai-compatible", "claude-cli"}:
+            raise ValueError("judge provider must be disabled, openai-compatible, or claude-cli")
+        if self.judge.provider == "openai-compatible" and not self.judge.base_url:
+            raise ValueError("openai-compatible judge requires base_url")
+        if self.judge.provider == "claude-cli" and self.judge.api_key_env:
+            raise ValueError("claude-cli judge uses the subscription, not an API key")
+        if self.judge.parameters.get("temperature", 0) != 0:
+            raise ValueError("judge temperature must be 0")
+        if self.judge.prompt_template and "{{INPUT_JSON}}" not in self.judge.prompt_template:
+            raise ValueError("judge prompt_template must include {{INPUT_JSON}}")
+        if self.judge.provider != "disabled" and not self.judge_hash:
+            prompt_hash = digest(self.judge.prompt_template or DEFAULT_JUDGE_PROMPT)
+            self.judge_hash = digest(
+                f"{JUDGE_PROMPT_VERSION}|{self.judge.fingerprint}|{prompt_hash}"
+            )
         return self
 
 
@@ -160,6 +181,7 @@ class CaseResult(BaseModel):
     """Result of one dataset case inside an experiment."""
 
     case_id: str
+    repetition: int = 0
     query: str
     intent: str = ""
     answerable: bool = True
@@ -188,6 +210,7 @@ class CaseResult(BaseModel):
     cost_usd: float = 0.0
     answer_text: str = ""
     citations: list[str] = Field(default_factory=list)
+    evidence: list[dict[str, Any]] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
 
 

@@ -50,3 +50,8 @@ class CompareRequest(BaseModel):
 class DecisionRequest(BaseModel):
     experiment_ids: list[str]
     rubric_path: str = ""
+    project_id: str = ""
+
+
+class JudgeRunRequest(BaseModel):
+    project_id: str = ""

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from rageval.platform.errors import NotFoundError
 from rageval.platform.models import ExperimentResult, digest
 from rageval.platform.projects import DEFAULT_RUBRIC
-from rageval.platform.registry import atomic_write
+from rageval.platform.registry import atomic_write, read_json
 
 METRIC_ALIASES: dict[str, tuple[str, ...]] = {
     "answer_correctness": ("required_facts_recall", "answer_relevance"),
@@ -21,6 +21,10 @@ METRIC_ALIASES: dict[str, tuple[str, ...]] = {
     "retrieval_ndcg": ("ndcg_at_k",),
     "citation_validity": ("citation_correctness",),
     "conversation": (),
+    "judge_correctness": ("judge_correctness",),
+    "judge_faithfulness": ("judge_faithfulness",),
+    "judge_usefulness": ("judge_usefulness",),
+    "judge_tone": ("judge_tone",),
 }
 GATE_ALIASES: dict[str, tuple[str, ...]] = {
     "forbidden_claims_rate": ("forbidden_claims_rate",),
@@ -70,13 +74,29 @@ def _gate_value(name: str, metrics: dict[str, float]) -> float:
     return _metric(metrics, GATE_ALIASES.get(name, (name,)))
 
 
-def build_scorecard(result: ExperimentResult, rubric: Rubric) -> dict[str, Any]:
+def build_scorecard(
+    result: ExperimentResult,
+    rubric: Rubric,
+    judge_report: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Score one result; the output contains no timestamp or absolute path."""
-    metrics = result.metrics
+    metrics = dict(result.metrics)
+    if judge_report:
+        metrics.update(
+            {name: float(value) for name, value in judge_report.get("metrics", {}).items()}
+        )
     weighted = {name: _metric(metrics, aliases) for name, aliases in METRIC_ALIASES.items()}
-    total_weight = sum(rubric.weights.values())
+    judge_reliable = bool(
+        judge_report and judge_report.get("reliability", {}).get("reliable", False)
+    )
+    active_weights = {
+        name: weight
+        for name, weight in rubric.weights.items()
+        if not (name.startswith("judge_") and not judge_reliable)
+    }
+    total_weight = sum(active_weights.values())
     score = (
-        sum(weighted.get(name, 0.0) * weight for name, weight in rubric.weights.items())
+        sum(weighted.get(name, 0.0) * weight for name, weight in active_weights.items())
         / total_weight
         * 100
         if total_weight
@@ -99,6 +119,31 @@ def build_scorecard(result: ExperimentResult, rubric: Rubric) -> dict[str, Any]:
         "gates": gates,
         "passed": all(item["passed"] for item in gates.values()),
         "confidence_intervals": {},
+        "judge": (
+            {
+                "status": judge_report.get("reliability", {}).get("status", "uncalibrated"),
+                "reliable": judge_reliable,
+                "judge_hash": judge_report.get("judge_hash", ""),
+                "prompt_hash": judge_report.get("prompt_hash", ""),
+                "calibration_project_id": judge_report.get("calibration_project_id", ""),
+                "metrics": judge_report.get("metrics", {}),
+                "calibration": judge_report.get("reliability", {}),
+                "warnings": judge_report.get("warnings", []),
+                "judged_count": judge_report.get("judged_count", 0),
+            }
+            if judge_report
+            else {
+                "status": "not_run",
+                "reliable": False,
+                "judge_hash": "",
+                "prompt_hash": "",
+                "calibration_project_id": "",
+                "metrics": {},
+                "calibration": {},
+                "warnings": [],
+                "judged_count": 0,
+            }
+        ),
     }
 
 
@@ -239,6 +284,31 @@ class ReportStore:
         path = self.directory / "scorecards" / f"{experiment_id}.json"
         atomic_write(path, dumps(card))
         return path
+
+    def save_judge(self, report: dict[str, Any]) -> Path:
+        experiment_id = str(report["experiment_id"])
+        path = self.directory / "judgements" / f"{experiment_id}.json"
+        atomic_write(path, dumps(report))
+        return path
+
+    def get_judge(self, experiment_id: str) -> dict[str, Any] | None:
+        path = self.directory / "judgements" / f"{experiment_id}.json"
+        if not path.is_file():
+            return None
+        return read_json(path)
+
+    def save_judge_calibration(
+        self, project_id: str, judge_hash: str, calibration: dict[str, Any]
+    ) -> Path:
+        path = self.directory / "calibrations" / project_id / f"{judge_hash}.json"
+        atomic_write(path, dumps(calibration))
+        return path
+
+    def get_judge_calibration(self, project_id: str, judge_hash: str) -> dict[str, Any] | None:
+        path = self.directory / "calibrations" / project_id / f"{judge_hash}.json"
+        if not path.is_file():
+            return None
+        return read_json(path)
 
     def save_leaderboard(self, payload: dict[str, Any]) -> Path:
         path = self.directory / "leaderboard.json"

@@ -12,6 +12,12 @@ from pydantic import BaseModel, Field, model_validator
 
 from rageval.platform.errors import ValidationError
 from rageval.platform.identity import code_revision
+from rageval.platform.model_profiles import (
+    ModelRegistry,
+    resolve_model_ref,
+    resolve_models_config,
+    validate_models_config,
+)
 from rageval.platform.models import ExperimentConfig, ModelsConfig, ModelSpec
 
 if TYPE_CHECKING:
@@ -97,7 +103,42 @@ class SweepMatrix(BaseModel):
         return expanded
 
 
-def load_sweep_matrix(path: str | Path) -> SweepMatrix:
+def _resolve_candidate_models(
+    raw_models: Any,
+    registry: ModelRegistry,
+    *,
+    project_id: str = "",
+) -> Any:
+    if not isinstance(raw_models, dict):
+        return raw_models
+    resolved = dict(raw_models)
+    for role_key in ("llm", "embedding", "reranker", "judge"):
+        if role_key in resolved and resolved[role_key] is not None:
+            resolved[role_key] = resolve_model_ref(
+                resolved[role_key],
+                role=role_key,
+                registry=registry,
+                project_id=project_id,
+            ).model_dump()
+    if "judges" in resolved and isinstance(resolved["judges"], list):
+        resolved["judges"] = [
+            resolve_model_ref(
+                item,
+                role="judge",
+                registry=registry,
+                project_id=project_id,
+            ).model_dump()
+            for item in resolved["judges"]
+        ]
+    return resolved
+
+
+def load_sweep_matrix(
+    path: str | Path,
+    *,
+    registry: ModelRegistry | None = None,
+    project_id: str = "",
+) -> SweepMatrix:
     source = Path(path).expanduser()
     if not source.is_file():
         raise ValidationError(f"sweep matrix not found: {source}")
@@ -105,16 +146,76 @@ def load_sweep_matrix(path: str | Path) -> SweepMatrix:
     data = json.loads(raw) if source.suffix.lower() == ".json" else yaml.safe_load(raw)
     if not isinstance(data, dict):
         raise ValidationError("sweep matrix must be a JSON or YAML object")
+    effective_project = project_id or str(data.get("project_id", ""))
+    if registry is not None:
+        data = dict(data)
+        if "models" in data and data["models"] is not None:
+            data["models"] = resolve_models_config(
+                data["models"], registry, project_id=effective_project
+            )
+        for list_key, role in (
+            ("embeddings", "embedding"),
+            ("rerankers", "reranker"),
+            ("llms", "llm"),
+        ):
+            if list_key in data and isinstance(data[list_key], list):
+                data[list_key] = [
+                    resolve_model_ref(
+                        item,
+                        role=role,  # type: ignore[arg-type]
+                        registry=registry,
+                        project_id=effective_project,
+                    )
+                    for item in data[list_key]
+                ]
+        if "candidates" in data and isinstance(data["candidates"], list):
+            resolved_candidates: list[Any] = []
+            for cand in data["candidates"]:
+                if isinstance(cand, dict) and "models" in cand and cand["models"] is not None:
+                    cand_copy = dict(cand)
+                    cand_copy["models"] = _resolve_candidate_models(
+                        cand_copy["models"], registry, project_id=effective_project
+                    )
+                    resolved_candidates.append(cand_copy)
+                else:
+                    resolved_candidates.append(cand)
+            data["candidates"] = resolved_candidates
     return SweepMatrix.model_validate(data)
 
 
-def _merge_models(base: ModelsConfig, patch: dict[str, Any]) -> ModelsConfig:
+def _merge_models(
+    base: ModelsConfig,
+    patch: dict[str, Any],
+    *,
+    registry: ModelRegistry | None = None,
+    project_id: str = "",
+) -> ModelsConfig:
     if not patch:
         return base
     merged = base.model_dump()
     for key, value in patch.items():
-        if key in {"llm", "embedding", "reranker", "judge"} and isinstance(value, dict):
-            merged[key] = {**merged.get(key, {}), **value}
+        if key in {"llm", "embedding", "reranker", "judge"}:
+            if registry is not None and (
+                isinstance(value, str)
+                or (isinstance(value, dict) and ("profile" in value or "extends" in value))
+            ):
+                merged[key] = resolve_model_ref(
+                    value,
+                    role=key,  # type: ignore[arg-type]
+                    registry=registry,
+                    project_id=project_id,
+                ).model_dump()
+            elif isinstance(value, dict):
+                merged[key] = {**merged.get(key, {}), **value}
+            else:
+                merged[key] = value
+        elif key == "judges" and registry is not None and isinstance(value, list):
+            merged[key] = [
+                resolve_model_ref(
+                    item, role="judge", registry=registry, project_id=project_id
+                ).model_dump()
+                for item in value
+            ]
         else:
             merged[key] = value
     if "judge_hash" not in patch:
@@ -183,7 +284,17 @@ def run_sweep(
 
     configs: list[tuple[SweepCandidate, ExperimentConfig]] = []
     for cand in candidates:
-        models = _merge_models(matrix.models, cand.models)
+        models = _merge_models(
+            matrix.models,
+            cand.models,
+            registry=platform.models,
+            project_id=matrix.project_id,
+        )
+        validate_models_config(
+            models,
+            check_env=True,
+            strict_provider=(system.kind == "local"),
+        )
         cfg = ExperimentConfig(
             system_id=matrix.system_id,
             dataset_id=dataset_id,

@@ -13,9 +13,10 @@ from typing import Any
 from rageval.config import Settings, get_settings
 from rageval.evaluation.datasets import GoldenDataset
 from rageval.logging import configure_logging
-from rageval.platform.errors import NotFoundError, PlatformException
-from rageval.platform.models import ExperimentConfig, ModelsConfig, ModelSpec, SystemSpec
+from rageval.platform.errors import NotFoundError, PlatformException, ValidationError
+from rageval.platform.models import ExperimentConfig, ModelsConfig, SystemSpec
 from rageval.platform.service import IvalPlatform
+from rageval.platform.tui import run_tui
 
 
 def emit(payload: Any, code: int = 0) -> int:
@@ -86,9 +87,14 @@ def build_parser() -> argparse.ArgumentParser:
     synthesize.add_argument("--dry-run", action="store_true")
     synthesize.add_argument("--max-cost-usd", type=float, default=0.0)
     synthesize.add_argument(
+        "--generator",
+        default="",
+        help="Optional registered model profile id to synthesize cases with an LLM",
+    )
+    synthesize.add_argument(
         "--generator-json",
         default="",
-        help="Optional ModelSpec JSON to synthesize cases with an LLM",
+        help="Optional ModelSpec JSON (or profile+override JSON) to synthesize cases with an LLM",
     )
     validate = data_sub.add_parser("validate", help="validate candidates against the corpus")
     validate.add_argument("project")
@@ -132,11 +138,71 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--alpha", type=float, default=0.5)
     run.add_argument("--repetitions", type=int, default=1)
     run.add_argument(
-        "--models-json", default="", help="JSON with llm/embedding/reranker model specs"
+        "--models-json",
+        default="",
+        help="JSON with llm/embedding/reranker model specs or profile aliases",
+    )
+    run.add_argument(
+        "--project",
+        default="",
+        help="Optional project id for project-scoped model profiles",
+    )
+    run.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Validate models and credentials without running",
     )
     exp_sub.add_parser("list")
     get = exp_sub.add_parser("get")
     get.add_argument("experiment_id")
+
+    models = sub.add_parser("models", help="register and inspect reusable model profiles")
+    models_sub = models.add_subparsers(dest="action", required=True)
+    models_reg = models_sub.add_parser(
+        "register", help="register a model profile or YAML/JSON catalog"
+    )
+    models_reg.add_argument("--from-file", default="", help="YAML or JSON catalog file")
+    models_reg.add_argument("--id", default="", help="Profile id")
+    models_reg.add_argument(
+        "--role",
+        choices=["embedding", "reranker", "llm", "judge"],
+        default="",
+        help="Model role",
+    )
+    models_reg.add_argument("--preset", default="", help="Provider preset name")
+    models_reg.add_argument("--extends", default="", help="Base profile id to inherit from")
+    models_reg.add_argument("--provider", default="")
+    models_reg.add_argument("--model", default="")
+    models_reg.add_argument("--base-url", default="")
+    models_reg.add_argument("--api-key-env", default="")
+    models_reg.add_argument("--family", default="")
+    models_reg.add_argument("--dimensions", type=int, default=None)
+    models_reg.add_argument("--effort", default="")
+    models_reg.add_argument("--temperature", default=None, help="Number or 'null'")
+    models_reg.add_argument("--max-tokens", type=int, default=None)
+    models_reg.add_argument("--retries", type=int, default=None)
+    models_reg.add_argument("--input-price-per-1k", type=float, default=None)
+    models_reg.add_argument("--output-price-per-1k", type=float, default=None)
+    models_reg.add_argument("--parameters-json", default="", help="JSON object of extra parameters")
+    models_reg.add_argument("--spec-json", default="", help="Full or partial ModelSpec JSON")
+    models_reg.add_argument("--description", default="")
+    models_reg.add_argument("--project", default="", help="Optional project id")
+    models_reg.add_argument("--overwrite", action="store_true")
+    models_reg.add_argument(
+        "--allow-missing-env",
+        action="store_true",
+        help="Skip checking that api_key_env is set in the environment",
+    )
+    models_list = models_sub.add_parser("list", help="list registered model profiles")
+    models_list.add_argument(
+        "--role",
+        choices=["embedding", "reranker", "llm", "judge"],
+        default=None,
+    )
+    models_list.add_argument("--project", default="")
+    models_get = models_sub.add_parser("get", help="get a registered model profile")
+    models_get.add_argument("profile_id")
+    models_get.add_argument("--project", default="")
 
     feedback = sub.add_parser("feedback", help="get actionable findings")
     feedback.add_argument("experiment_id")
@@ -182,6 +248,32 @@ def build_parser() -> argparse.ArgumentParser:
     sweep.add_argument("--dry-run", action="store_true")
     sweep.add_argument("--max-cost-usd", type=float, default=0.0)
     sweep.add_argument("--run-judge", action="store_true")
+
+    tui = sub.add_parser("tui", help="open interactive terminal UI or print formatted results")
+    tui.add_argument(
+        "--view",
+        choices=[
+            "overview",
+            "experiments",
+            "leaderboard",
+            "models",
+            "systems",
+            "projects",
+            "detail",
+            "compare",
+        ],
+        default="overview",
+    )
+    tui.add_argument("--project", default="")
+    tui.add_argument("--experiment", default="")
+    tui.add_argument("--baseline", default="")
+    tui.add_argument("--candidate", default="")
+    tui.add_argument(
+        "--print",
+        action="store_true",
+        dest="print_only",
+        help="Print formatted results once without starting interactive TUI",
+    )
 
     return parser
 
@@ -266,11 +358,15 @@ def main(argv: list[str] | None = None) -> int:
                     }
                 )
             if args.action == "synthesize":
-                generator = (
-                    ModelSpec.model_validate_json(args.generator_json)
-                    if args.generator_json
-                    else None
-                )
+                if args.generator and args.generator_json:
+                    raise ValidationError(
+                        "specify either --generator or --generator-json, not both"
+                    )
+                generator: Any = None
+                if args.generator:
+                    generator = args.generator
+                elif args.generator_json:
+                    generator = json.loads(args.generator_json)
                 return emit(
                     platform.synthesize_dataset(
                         args.project,
@@ -302,13 +398,106 @@ def main(argv: list[str] | None = None) -> int:
         if args.group == "corpus" and args.action == "ingest":
             return emit(platform.ingest_corpus(args.project))
 
+        if args.group == "models":
+            if args.action == "register":
+                if args.from_file:
+                    return emit(
+                        platform.register_models_file(
+                            args.from_file,
+                            project_id=args.project,
+                            overwrite=args.overwrite,
+                            check_env=not args.allow_missing_env,
+                        )
+                    )
+                if not args.id:
+                    raise ValidationError("--id is required unless --from-file is provided")
+                if not args.role and not args.extends:
+                    raise ValidationError("--role is required unless --extends is provided")
+                payload: dict[str, Any] = {"id": args.id}
+                if args.role:
+                    payload["role"] = args.role
+                if args.description:
+                    payload["description"] = args.description
+                if args.extends:
+                    payload["extends"] = args.extends
+                if args.spec_json:
+                    spec_obj = json.loads(args.spec_json)
+                    if not isinstance(spec_obj, dict):
+                        raise ValidationError("--spec-json must be a JSON object")
+                    payload["spec"] = spec_obj
+                if args.preset:
+                    payload["preset"] = args.preset
+                if args.provider:
+                    payload["provider"] = args.provider
+                if args.model:
+                    payload["model"] = args.model
+                if args.base_url:
+                    payload["base_url"] = args.base_url
+                if args.api_key_env:
+                    payload["api_key_env"] = args.api_key_env
+                if args.family:
+                    payload["family"] = args.family
+                if args.max_tokens is not None:
+                    payload["max_tokens"] = args.max_tokens
+                if args.retries is not None:
+                    payload["retries"] = args.retries
+                if args.input_price_per_1k is not None:
+                    payload["input_price_per_1k"] = args.input_price_per_1k
+                if args.output_price_per_1k is not None:
+                    payload["output_price_per_1k"] = args.output_price_per_1k
+                params: dict[str, Any] = {}
+                if args.parameters_json:
+                    parsed_params = json.loads(args.parameters_json)
+                    if not isinstance(parsed_params, dict):
+                        raise ValidationError("--parameters-json must be a JSON object")
+                    params.update(parsed_params)
+                if args.dimensions is not None:
+                    params["dimensions"] = args.dimensions
+                if args.effort:
+                    params["effort"] = args.effort
+                if args.temperature is not None:
+                    raw_temp = str(args.temperature).strip().casefold()
+                    params["temperature"] = (
+                        None if raw_temp in {"null", "none"} else float(raw_temp)
+                    )
+                if params:
+                    if "spec" in payload and isinstance(payload["spec"], dict):
+                        payload["spec"] = {
+                            **payload["spec"],
+                            "parameters": {
+                                **dict(payload["spec"].get("parameters") or {}),
+                                **params,
+                            },
+                        }
+                    else:
+                        payload["parameters"] = params
+                return emit(
+                    platform.register_model(
+                        payload,
+                        project_id=args.project,
+                        overwrite=args.overwrite,
+                        check_env=not args.allow_missing_env,
+                    )
+                )
+            if args.action == "list":
+                return emit(platform.list_models(role=args.role, project_id=args.project))
+            if args.action == "get":
+                return emit(platform.get_model(args.profile_id, project_id=args.project))
+
         if args.group == "experiments":
             if args.action == "run":
-                models = (
-                    ModelsConfig.model_validate(json.loads(args.models_json))
-                    if args.models_json
-                    else ModelsConfig()
-                )
+                if args.models_json:
+                    raw_models = json.loads(args.models_json)
+                    system_spec = platform.systems.get(args.system)
+                    models = platform.resolve_models(
+                        raw_models,
+                        project_id=args.project,
+                        validate=True,
+                        check_env=args.dry_run,
+                        strict_provider=(system_spec.kind == "local"),
+                    )
+                else:
+                    models = ModelsConfig()
                 config = ExperimentConfig(
                     system_id=args.system,
                     dataset_id=args.dataset,
@@ -322,6 +511,17 @@ def main(argv: list[str] | None = None) -> int:
                     repetitions=args.repetitions,
                     models=models,
                 )
+                if args.dry_run:
+                    platform.datasets.get(args.dataset)
+                    return emit(
+                        {
+                            "dry_run": True,
+                            "experiment_id": config.experiment_id,
+                            "system_id": config.system_id,
+                            "dataset_id": config.dataset_id,
+                            "models": config.models.model_dump(mode="json"),
+                        }
+                    )
                 result, feedback = platform.run_experiment(config)
                 return emit(
                     {
@@ -371,6 +571,16 @@ def main(argv: list[str] | None = None) -> int:
                     max_cost_usd=args.max_cost_usd,
                     run_judge=args.run_judge,
                 )
+            )
+        if args.group == "tui":
+            return run_tui(
+                platform,
+                initial_view=args.view,
+                project_id=args.project,
+                experiment_id=args.experiment,
+                baseline_id=args.baseline,
+                candidate_id=args.candidate,
+                print_only=args.print_only,
             )
     except PlatformException as exc:
         return emit(exc.as_dict(), 4 if isinstance(exc, NotFoundError) else 2)

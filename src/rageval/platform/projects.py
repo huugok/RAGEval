@@ -147,8 +147,15 @@ class ProjectRegistry:
         ):
             (directory / relative).mkdir(parents=True, exist_ok=True)
 
-        files = [source] if source.is_file() else sorted(
-            path for path in source.rglob("*") if path.is_file()
+        source_resolved = source.resolve()
+        files = (
+            [source]
+            if source.is_file()
+            else sorted(
+                path
+                for path in source.rglob("*")
+                if path.is_file() and path.resolve().is_relative_to(source_resolved)
+            )
         )
         corpus_manifest = {
             "source": str(source),

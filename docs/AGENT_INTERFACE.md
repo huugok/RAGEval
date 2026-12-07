@@ -1,7 +1,11 @@
 # Agent interface
 
-Ival has two equivalent, machine-first interfaces. Both emit JSON only and
-never ask for confirmation.
+Ival exposes a machine-first JSON CLI (`ival`) and HTTP API (`/v1/*`).
+CLI commands emit JSON to `stdout` and errors to `stderr` (except `ival tui`,
+which renders an interactive terminal UI or formatted snapshot with `--print`).
+Note that project/dataset curation, `diagnose`, `judge calibrate`, `sweep`,
+and `tui` are currently CLI-only; see [API_REFERENCE.md](API_REFERENCE.md) for
+the exact `/v1/*` HTTP endpoints.
 
 ## CLI (`ival`)
 
@@ -207,8 +211,9 @@ candidate. `ival leaderboard` ranks experiments and marks the Pareto frontier
 of score, cost and p95 latency. `ival decide` emits `reports/decision.json`
 with the winner or a tie, the score differences, the hashes of the artifacts
 used and a textual reason. No timestamps or absolute paths are included, so
-recalculating the same artifacts produces the file byte for byte. Confidence
-intervals are empty until the statistics phase.
+recalculating the same artifacts produces the file byte for byte. `confidence_intervals`
+is populated with 95% paired bootstrap confidence intervals when paired comparisons
+or metric CIs are computed.
 
 ## LLM judge
 
@@ -342,8 +347,58 @@ ival sweep --matrix candidates.yaml --max-cost-usd 10 --run-judge
 
 ## LLM dataset synthesis & full review
 
-Pass `--generator-json` to `ival datasets synthesize` to generate realistic
-questions, reference answers, `gold_spans` offsets, and typed `required_facts`
-with an LLM (respecting `--dry-run` and `--max-cost-usd`). `ival datasets review`
-accepts edits to `query`, `reference_answer`, `gold_spans`, `required_facts`,
-`forbidden_claims`, `expected_behavior`, `difficulty`, and `answerable`.
+Pass `--generator <profile_id>` or `--generator-json` to `ival datasets synthesize`
+to generate realistic questions, reference answers, `gold_spans` offsets, and
+typed `required_facts` with an LLM (respecting `--dry-run` and `--max-cost-usd`).
+`ival datasets review` accepts edits to `query`, `reference_answer`, `gold_spans`,
+`required_facts`, `forbidden_claims`, `expected_behavior`, `difficulty`, and
+`answerable`.
+
+## Model profiles (`ival models`)
+
+Register reusable model profiles globally (`$RAGEVAL_HOME/models/*.yaml`) or per
+project (`projects/<id>/models.yaml`, which overrides global profiles with the
+same id). Every profile has an `id`, a `role` (`embedding | reranker | llm | judge`),
+and a `ModelSpec` (optionally built from a provider `preset` such as `openai`,
+`openrouter`, `ollama`, `cohere`, `claude-cli`, `local-hashing`, `local-extractive`,
+`local-lexical`, or `sentence-transformers`).
+
+```bash
+ival models register --id text-emb-3-large-1536 --role embedding \
+  --preset openai --model text-embedding-3-large --dimensions 1536
+ival models register --id text-emb-3-large-256 --extends text-emb-3-large-1536 --dimensions 256
+ival models register --from-file models.yaml --project soporte-acme
+ival models list --role llm --project soporte-acme
+ival models get text-emb-3-large-256
+```
+
+Profiles can be referenced by alias or with lightweight overrides anywhere models
+are configured (`experiments run --models-json`, `datasets synthesize --generator`,
+`sweep --matrix`, and `POST /v1/experiments`):
+
+```bash
+ival experiments run --system my-rag --dataset golden --dry-run \
+  --models-json '{"llm":{"profile":"o3-mini-medium","effort":"high"},"embedding":"text-emb-3-large-256"}'
+```
+
+Experiment identity (`experiment_id`) and caches are always computed from the
+resolved `ModelSpec` hash, never the alias alone. `ival models register` and
+`--dry-run` validate `api_key_env` environment variables, embedding `dimensions`,
+and LLM/judge `effort` / `reasoning_effort` before executing calls. HTTP endpoints:
+`GET /v1/models`, `POST /v1/models`, and `GET /v1/models/{id}`.
+
+## Interactive terminal UI (`ival tui`)
+
+For human inspection from a terminal, `ival tui` launches a zero-dependency
+`curses` interface with tabs for Overview, Experiments, Leaderboard, Models,
+Systems/Datasets, and Projects (`1`–`6`, `j`/`k` to navigate, `Enter`/`d` for
+experiment detail, `m` + `c` to compare two experiments, `q` to quit). Pass
+`--print` (or pipe stdout in a non-TTY shell) to print a formatted table
+snapshot directly:
+
+```bash
+ival tui
+ival tui --view leaderboard --project soporte-acme --print
+ival tui --view detail --experiment <experiment_id> --print
+ival tui --view compare --baseline <id1> --candidate <id2> --print
+```

@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from rageval.platform.model_profiles import ModelRole
 from rageval.platform.models import ModelsConfig
 
 
@@ -40,7 +41,18 @@ class ExperimentRunRequest(BaseModel):
     min_rerank_score: float = Field(default=0.0, ge=0.0, le=1.0)
     repetitions: int = Field(default=1, ge=1, le=10)
     filters: dict[str, str] = Field(default_factory=dict)
-    models: ModelsConfig | None = None
+    models: ModelsConfig | dict[str, Any] | None = None
+    project_id: str = ""
+
+
+class ModelRegisterRequest(BaseModel):
+    id: str
+    role: ModelRole
+    spec: dict[str, Any] = Field(default_factory=dict)
+    description: str = ""
+    project_id: str = ""
+    overwrite: bool = False
+    check_env: bool = True
 
 
 class CompareRequest(BaseModel):

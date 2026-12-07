@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from functools import lru_cache
 from typing import Any
 
 import httpx
@@ -63,6 +64,15 @@ def _to_evidence(hits: Sequence[SearchHit], scores: Sequence[float]) -> list[Evi
     return sorted(evidence, key=lambda item: (-item.rerank_score, item.hit.chunk.id))
 
 
+@lru_cache(maxsize=4096)
+def _chunk_lexical_features(
+    text: str, section_path: tuple[str, ...]
+) -> tuple[frozenset[str], str, tuple[str, ...]]:
+    text_tokens = tokenize(text)
+    section_phrases = tuple(" ".join(tokenize(part)) for part in section_path)
+    return frozenset(text_tokens), " ".join(text_tokens), section_phrases
+
+
 class LexicalReranker:
     """Deterministic reranker scoring query-term coverage and phrase matches."""
 
@@ -77,13 +87,12 @@ class LexicalReranker:
         maximum = max((abs(hit.score) for hit in hits), default=0.0)
         scores: list[float] = []
         for hit in hits:
-            text_terms = set(tokenize(hit.chunk.text))
-            coverage = len(unique_terms & text_terms) / len(unique_terms)
-            text_phrase = " ".join(tokenize(hit.chunk.text))
-            phrase_bonus = 0.15 if query_phrase in text_phrase else 0.0
-            section_bonus = 0.05 * any(
-                query_phrase in " ".join(tokenize(part)) for part in hit.chunk.section_path
+            text_terms, text_phrase, section_phrases = _chunk_lexical_features(
+                hit.chunk.text, hit.chunk.section_path
             )
+            coverage = len(unique_terms & text_terms) / len(unique_terms)
+            phrase_bonus = 0.15 if query_phrase in text_phrase else 0.0
+            section_bonus = 0.05 * any(query_phrase in part for part in section_phrases)
             retrieval_bonus = 0.1 * max(0.0, hit.score) / maximum if maximum > 0 else 0.0
             scores.append(
                 min(1.0, 0.75 * coverage + phrase_bonus + section_bonus + retrieval_bonus)

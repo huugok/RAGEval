@@ -1,0 +1,13 @@
+system_id: local-ref
+top_k: 5
+candidates:
+  - name: lexical-no-rerank
+    retrieval_mode: lexical
+    reranker: none
+  - name: lexical-rerank
+    retrieval_mode: lexical
+    reranker: lexical
+  - name: hybrid-rerank
+    retrieval_mode: hybrid
+    reranker: lexical
+    alpha: 0.5

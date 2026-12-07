@@ -1,0 +1,15 @@
+.git
+.venv
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.rageval
+.rageval-demo
+projects
+dist
+build
+.env
+*.log
+tests
+data/index
+examples/**/.rageval

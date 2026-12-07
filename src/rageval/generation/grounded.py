@@ -126,11 +126,16 @@ class GroundedGenerator:
 
     def _citations(self, markers: set[str], evidence: Sequence[Evidence]) -> list[Citation]:
         by_id = {item.hit.chunk.id: item for item in evidence}
+        ordered_ids: list[str] = []
+        seen: set[str] = set()
+        for item in evidence:
+            chunk_id = item.hit.chunk.id
+            if chunk_id in markers and chunk_id not in seen:
+                ordered_ids.append(chunk_id)
+                seen.add(chunk_id)
         citations: list[Citation] = []
-        for chunk_id in markers:
-            item = by_id.get(chunk_id)
-            if item is None:
-                continue
+        for chunk_id in ordered_ids:
+            item = by_id[chunk_id]
             document = self.documents.get(item.hit.chunk.document_id)
             citations.append(
                 Citation(

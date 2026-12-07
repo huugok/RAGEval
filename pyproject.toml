@@ -1,11 +1,21 @@
 [project]
 name = "rageval"
 version = "0.1.0"
-description = "Production-oriented, modular RAG system for Ival"
+description = "Agent-native RAG evaluation and benchmarking platform with a modular reference RAG core"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [{ name = "Hugo Lienzzo" }]
+keywords = ["rag", "evaluation", "benchmark", "llm", "agents", "retrieval", "ival"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = [
     "fastapi>=0.115",
     "numpy>=1.26",
@@ -17,8 +27,24 @@ dependencies = [
     "pyyaml>=6.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/huugok/RAGEval"
+Repository = "https://github.com/huugok/RAGEval"
+Issues = "https://github.com/huugok/RAGEval/issues"
+Changelog = "https://github.com/huugok/RAGEval/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.1"]
+embeddings = ["sentence-transformers>=3.0"]
+dev = [
+    "pytest>=8.2",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.5",
+    "mypy>=1.10",
+    "types-PyYAML>=6.0",
+]
+
+[dependency-groups]
 dev = [
     "pytest>=8.2",
     "pytest-asyncio>=0.23",
@@ -58,3 +84,7 @@ python_version = "3.12"
 strict = true
 warn_unreachable = true
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["psycopg", "psycopg.*"]
+ignore_missing_imports = true

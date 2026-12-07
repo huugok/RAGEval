@@ -1,0 +1,53 @@
+# Example reusable model profile catalog for `ival models register --from-file`.
+# Secrets are referenced by environment variable name (`api_key_env`), never stored inline.
+
+models:
+  - id: local-hashing-384
+    role: embedding
+    description: Deterministic offline hashing embeddings (384 dims)
+    spec:
+      provider: hashing
+      model: local-hashing-v1
+      dimensions: 384
+
+  - id: local-extractive
+    role: llm
+    description: Deterministic offline extractive generator
+    spec:
+      provider: extractive
+      model: extractive-v1
+      temperature: 0.0
+
+  - id: openai-emb-small-512
+    role: embedding
+    description: OpenAI text-embedding-3-small truncated to 512 dimensions
+    spec:
+      preset: openai
+      model: text-embedding-3-small
+      dimensions: 512
+
+  - id: openai-gpt4o-mini
+    role: llm
+    description: OpenAI gpt-4o-mini with explicit pricing for cost tracking
+    spec:
+      preset: openai
+      model: gpt-4o-mini
+      temperature: 0.0
+      max_tokens: 512
+      input_price_per_1k: 0.00015
+      output_price_per_1k: 0.0006
+
+  - id: cohere-rerank-v3
+    role: reranker
+    description: Cohere hosted reranker
+    spec:
+      preset: cohere
+      model: rerank-v3.5
+
+  - id: local-ollama-llama3
+    role: llm
+    description: Local Ollama OpenAI-compatible endpoint
+    spec:
+      preset: ollama
+      model: llama3.1:8b
+      temperature: 0.0

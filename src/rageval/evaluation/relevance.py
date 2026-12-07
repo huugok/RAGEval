@@ -37,6 +37,7 @@ class RetrievedLike(Protocol):
     def source_uri(self) -> str: ...
 
 
+@lru_cache(maxsize=16384)
 def span_overlap(gold: str, candidate: str) -> float:
     """Share of the shorter normalized passage in the longest contiguous match.
 
@@ -46,15 +47,21 @@ def span_overlap(gold: str, candidate: str) -> float:
     """
     expected = normalize_text(gold)
     actual = normalize_text(candidate)
-    shorter = min(len(expected), len(actual))
-    if shorter == 0:
+    shorter_len = min(len(expected), len(actual))
+    if shorter_len == 0:
         return 0.0
+    if expected in actual:
+        content_tokens = sum(t not in _OVERLAP_STOPWORDS for t in expected.split())
+        return 1.0 if content_tokens >= 2 else 0.0
+    if actual in expected:
+        content_tokens = sum(t not in _OVERLAP_STOPWORDS for t in actual.split())
+        return 1.0 if content_tokens >= 2 else 0.0
     match = SequenceMatcher(None, expected, actual, autojunk=False).find_longest_match(
         0, len(expected), 0, len(actual)
     )
     matched_tokens = expected[match.a : match.a + match.size].split()
     content_tokens = sum(token not in _OVERLAP_STOPWORDS for token in matched_tokens)
-    return match.size / shorter if content_tokens >= 2 else 0.0
+    return match.size / shorter_len if content_tokens >= 2 else 0.0
 
 
 def _document_key(value: str) -> str:

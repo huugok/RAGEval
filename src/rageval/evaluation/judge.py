@@ -134,6 +134,11 @@ class ClaudeCLIJudgeExecutor:
     ) -> None:
         if spec.api_key_env:
             raise ValueError("claude-cli judge uses the CLI subscription, not API credentials")
+        if spec.model and spec.model.strip().startswith("-"):
+            raise ValueError("claude-cli judge model cannot start with '-'")
+        effort = spec.parameters.get("effort")
+        if effort is not None and str(effort).strip().startswith("-"):
+            raise ValueError("claude-cli judge effort cannot start with '-'")
         self.spec = spec
         self.executable = executable
         self.timeout = timeout

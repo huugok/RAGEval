@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import math
-import random
 from collections.abc import Sequence
 from typing import Any
+
+import numpy as np
 
 
 def bootstrap_ci(
@@ -19,22 +20,20 @@ def bootstrap_ci(
     n = len(values)
     if n == 0:
         return {"mean": 0.0, "low": 0.0, "high": 0.0, "n": 0.0}
-    mean_val = sum(values) / n
+    arr = np.asarray(values, dtype=np.float64)
+    mean_val = float(arr.mean())
     if n == 1:
         rounded = round(mean_val, 6)
         return {"mean": rounded, "low": rounded, "high": rounded, "n": 1.0}
-    rng = random.Random(seed)
-    means: list[float] = []
-    for _ in range(resamples):
-        sample_sum = sum(values[rng.randrange(n)] for _ in range(n))
-        means.append(sample_sum / n)
-    means.sort()
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, n, size=(resamples, n))
+    means = np.sort(arr[idx].mean(axis=1))
     low_idx = max(0, min(resamples - 1, math.floor((alpha / 2) * (resamples - 1))))
     high_idx = max(0, min(resamples - 1, math.ceil((1 - alpha / 2) * (resamples - 1))))
     return {
         "mean": round(mean_val, 6),
-        "low": round(means[low_idx], 6),
-        "high": round(means[high_idx], 6),
+        "low": round(float(means[low_idx]), 6),
+        "high": round(float(means[high_idx]), 6),
         "n": float(n),
     }
 
@@ -60,9 +59,9 @@ def paired_bootstrap_test(
             "significant": False,
             "n": 0,
         }
-    diffs = [c - b for b, c in zip(baseline, candidate, strict=True)]
-    observed = sum(diffs) / n
-    if n == 1 or all(d == diffs[0] for d in diffs):
+    diffs = np.asarray(candidate, dtype=np.float64) - np.asarray(baseline, dtype=np.float64)
+    observed = float(diffs.mean())
+    if n == 1 or bool(np.all(diffs == diffs[0])):
         rounded = round(observed, 6)
         significant = False if observed == 0.0 else (n > 1)
         return {
@@ -73,18 +72,15 @@ def paired_bootstrap_test(
             "significant": significant,
             "n": n,
         }
-    rng = random.Random(seed)
-    boot_deltas: list[float] = []
-    for _ in range(resamples):
-        sample_sum = sum(diffs[rng.randrange(n)] for _ in range(n))
-        boot_deltas.append(sample_sum / n)
-    boot_deltas.sort()
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, n, size=(resamples, n))
+    boot_deltas = np.sort(diffs[idx].mean(axis=1))
     low_idx = max(0, min(resamples - 1, math.floor((alpha / 2) * (resamples - 1))))
     high_idx = max(0, min(resamples - 1, math.ceil((1 - alpha / 2) * (resamples - 1))))
-    ci_low = boot_deltas[low_idx]
-    ci_high = boot_deltas[high_idx]
-    non_pos = sum(1 for d in boot_deltas if d <= 0.0) / resamples
-    non_neg = sum(1 for d in boot_deltas if d >= 0.0) / resamples
+    ci_low = float(boot_deltas[low_idx])
+    ci_high = float(boot_deltas[high_idx])
+    non_pos = float(np.count_nonzero(boot_deltas <= 0.0)) / resamples
+    non_neg = float(np.count_nonzero(boot_deltas >= 0.0)) / resamples
     p_value = min(1.0, 2.0 * min(non_pos, non_neg))
     significant = bool((ci_low > 0.0 or ci_high < 0.0) and p_value < alpha)
     return {

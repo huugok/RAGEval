@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import lru_cache
 
 from rageval.evaluation.datasets import RequiredFact
 
@@ -51,9 +52,24 @@ _UNITS = {
 }
 
 
+_RE_EUROS = re.compile(r"\beuros?\b")
+_RE_DOLLARS = re.compile(r"\bdollars?\b")
+_RE_THOUSANDS = re.compile(r"(?<=\d)[.,](?=\d{3}(?!\d))")
+_RE_DECIMAL = re.compile(r"(?<=\d),(?=\d)")
+_RE_UNITS = re.compile(
+    r"\b(" + "|".join(re.escape(u) for u in sorted(_UNITS, key=len, reverse=True)) + r")\b"
+)
+_RE_DATE_NUM = re.compile(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b")
+_RE_DATE_ISO = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b")
+_RE_DATE_NAMED = re.compile(r"\b(\d{1,2})\s+de\s+(\w+)\s+de\s+(\d{4})\b")
+
+
+@lru_cache(maxsize=8192)
 def fold(value: str) -> str:
     """Casefold and strip accents, keeping punctuation for date parsing."""
     text = value.casefold().replace("€", " eur ").replace("$", " usd ")
+    if text.isascii():
+        return text
     return "".join(
         character
         for character in unicodedata.normalize("NFKD", text)
@@ -61,28 +77,28 @@ def fold(value: str) -> str:
     )
 
 
+@lru_cache(maxsize=8192)
 def normalize_text(value: str) -> str:
     """Reduce a passage to tokens with stable numbers, currency and units."""
     text = fold(value)
-    text = re.sub(r"\beuros?\b", "eur", text)
-    text = re.sub(r"\bdollars?\b", "usd", text)
-    text = re.sub(r"(?<=\d)[.,](?=\d{3}(?!\d))", "", text)
-    text = re.sub(r"(?<=\d),(?=\d)", ".", text)
-    for unit, canonical in _UNITS.items():
-        text = re.sub(rf"\b{re.escape(unit)}\b", canonical, text)
+    text = _RE_EUROS.sub("eur", text)
+    text = _RE_DOLLARS.sub("usd", text)
+    text = _RE_THOUSANDS.sub("", text)
+    text = _RE_DECIMAL.sub(".", text)
+    text = _RE_UNITS.sub(lambda match: _UNITS[match.group(0)], text)
     return " ".join(_TOKEN.findall(text))
 
 
 def normalize_date(value: str) -> str:
     """Return an ISO date when the text carries an unambiguous date."""
     text = fold(value)
-    numeric = re.search(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b", text)
+    numeric = _RE_DATE_NUM.search(text)
     if numeric:
         return f"{numeric[3]}-{int(numeric[2]):02d}-{int(numeric[1]):02d}"
-    iso = re.search(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b", text)
+    iso = _RE_DATE_ISO.search(text)
     if iso:
         return f"{iso[1]}-{int(iso[2]):02d}-{int(iso[3]):02d}"
-    named = re.search(r"\b(\d{1,2})\s+de\s+(\w+)\s+de\s+(\d{4})\b", text)
+    named = _RE_DATE_NAMED.search(text)
     if named and named[2] in _MONTHS:
         return f"{named[3]}-{_MONTHS[named[2]]:02d}-{int(named[1]):02d}"
     return normalize_text(value)

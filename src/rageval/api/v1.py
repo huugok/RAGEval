@@ -12,8 +12,10 @@ from rageval.api.v1_schemas import (
     DecisionRequest,
     ExperimentRunRequest,
     JudgeRunRequest,
+    ModelRegisterRequest,
     SystemRegisterRequest,
 )
+from rageval.platform.model_profiles import ModelRole
 from rageval.platform.models import ExperimentConfig, SystemSpec
 from rageval.platform.service import IvalPlatform
 
@@ -54,6 +56,31 @@ def create_v1_router(platform: IvalPlatform | None = None) -> APIRouter:
             corpus=request.corpus or None,
         )
 
+    @router.get("/models")
+    async def list_models(
+        role: ModelRole | None = None,
+        project_id: str = "",
+    ) -> list[dict[str, Any]]:
+        return platform.list_models(role=role, project_id=project_id)
+
+    @router.post("/models", status_code=201)
+    async def register_model(request: ModelRegisterRequest) -> dict[str, Any]:
+        return platform.register_model(
+            {
+                "id": request.id,
+                "role": request.role,
+                "spec": request.spec,
+                "description": request.description,
+            },
+            project_id=request.project_id,
+            overwrite=request.overwrite,
+            check_env=request.check_env,
+        )
+
+    @router.get("/models/{profile_id}")
+    async def get_model(profile_id: str, project_id: str = "") -> dict[str, Any]:
+        return platform.get_model(profile_id, project_id=project_id)
+
     @router.get("/experiments")
     async def list_experiments() -> list[dict[str, Any]]:
         return platform.list_experiments()
@@ -61,8 +88,12 @@ def create_v1_router(platform: IvalPlatform | None = None) -> APIRouter:
     @router.post("/experiments", status_code=201)
     async def run_experiment(request: ExperimentRunRequest) -> dict[str, Any]:
         payload = request.model_dump()
-        if payload.get("models") is None:
+        project_id = str(payload.pop("project_id", ""))
+        raw_models = payload.get("models")
+        if raw_models is None:
             payload.pop("models", None)
+        else:
+            payload["models"] = platform.resolve_models(raw_models, project_id=project_id)
         config = ExperimentConfig(**payload)
         result, feedback = platform.run_experiment(config)
         return {

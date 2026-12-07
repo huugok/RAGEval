@@ -7,6 +7,7 @@ import itertools
 import math
 import re
 from collections.abc import Sequence
+from functools import lru_cache
 from typing import Any, Protocol, runtime_checkable
 
 import httpx
@@ -25,6 +26,14 @@ class EmbeddingProvider(Protocol):
 
 def tokenize(text: str) -> list[str]:
     return [match.group(0).casefold() for match in _TOKEN.finditer(text)]
+
+
+@lru_cache(maxsize=65536)
+def _hash_feature(feature: str) -> tuple[int, float]:
+    digest = hashlib.blake2b(feature.encode("utf-8"), digest_size=8).digest()
+    raw_bucket = int.from_bytes(digest[:4], "big")
+    sign = 1.0 if digest[4] & 1 else -1.0
+    return raw_bucket, sign
 
 
 class HashingEmbeddingProvider:
@@ -49,27 +58,37 @@ class HashingEmbeddingProvider:
         features.extend(f"{a}_{b}" for a, b in itertools.pairwise(words))
         compact = " ".join(words)
         features.extend(compact[i : i + 3] for i in range(max(0, len(compact) - 2)))
-        frequencies: dict[int, float] = {}
+        dim = self.dimension
+        frequencies: dict[int, int] = {}
+        last_sign: dict[int, float] = {}
         for feature in features:
-            digest = hashlib.blake2b(feature.encode("utf-8"), digest_size=8).digest()
-            bucket = int.from_bytes(digest[:4], "big") % self.dimension
-            frequencies[bucket] = frequencies.get(bucket, 0.0) + 1.0
-        counts: dict[int, float] = {}
-        for feature in features:
-            digest = hashlib.blake2b(feature.encode("utf-8"), digest_size=8).digest()
-            bucket = int.from_bytes(digest[:4], "big") % self.dimension
-            sign = 1.0 if digest[4] & 1 else -1.0
-            counts[bucket] = sign * (1.0 + math.log(frequencies[bucket]))
-        return counts
+            raw_bucket, sign = _hash_feature(feature)
+            bucket = raw_bucket % dim
+            frequencies[bucket] = frequencies.get(bucket, 0) + 1
+            last_sign[bucket] = sign
+        return {
+            bucket: last_sign[bucket] * (1.0 + math.log(freq))
+            for bucket, freq in frequencies.items()
+        }
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        dim = self.dimension
         vectors: list[list[float]] = []
         for text in texts:
-            vector = [0.0] * self.dimension
-            for bucket, value in self._hashed_features(text).items():
+            counts = self._hashed_features(text)
+            vector = [0.0] * dim
+            if not counts:
+                vectors.append(vector)
+                continue
+            norm_sq = 0.0
+            for bucket, value in counts.items():
                 vector[bucket] = value
-            norm = math.sqrt(sum(value * value for value in vector))
-            vectors.append([value / norm for value in vector] if norm else vector)
+                norm_sq += value * value
+            inv_norm = 1.0 / math.sqrt(norm_sq) if norm_sq else 0.0
+            if inv_norm:
+                for bucket, value in counts.items():
+                    vector[bucket] = value * inv_norm
+            vectors.append(vector)
         return vectors
 
 

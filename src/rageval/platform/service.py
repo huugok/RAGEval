@@ -18,11 +18,21 @@ from rageval.platform.comparison import compare
 from rageval.platform.dataset_factory import DatasetFactory
 from rageval.platform.errors import NotFoundError, ValidationError
 from rageval.platform.feedback import build_feedback
+from rageval.platform.model_profiles import (
+    ModelProfile,
+    ModelRegistry,
+    ModelRole,
+    resolve_model_ref,
+    resolve_models_config,
+    validate_model_spec,
+    validate_models_config,
+)
 from rageval.platform.models import (
     ComparisonResult,
     ExperimentConfig,
     ExperimentResult,
     FeedbackReport,
+    ModelsConfig,
     ModelSpec,
     SystemSpec,
     digest,
@@ -57,6 +67,7 @@ MANIFEST: dict[str, Any] = {
         "ival datasets synthesize <project> --n 150 --generator-json <model> (or template)",
         "ival datasets validate <project> && ival datasets review <project>",
         "ival datasets freeze <project> --split 60/40 --seed 7 to lock dev/test",
+        "ival models register / list / get to manage reusable model profiles",
         "POST /v1/systems (or `ival systems register`) to register a RAG system",
         "`ival sweep --matrix candidates.yaml --project <project> --split dev` to benchmark models",
         "POST /v1/experiments to run a single evaluation",
@@ -68,6 +79,7 @@ MANIFEST: dict[str, Any] = {
         "POST /v1/judge/{id} to evaluate answers with the configured LLM judge/panel",
         "GET /v1/experiments/{id}/judge for cached pointwise verdicts",
         "`ival judge calibrate` to measure agreement with human labels",
+        "`ival tui` to inspect results interactively in the terminal (or `--print`)",
     ],
     "endpoints": [
         "GET /v1/manifest",
@@ -76,6 +88,9 @@ MANIFEST: dict[str, Any] = {
         "GET /v1/systems/{id}/health",
         "GET /v1/datasets",
         "POST /v1/datasets",
+        "GET /v1/models",
+        "POST /v1/models",
+        "GET /v1/models/{id}",
         "GET /v1/experiments",
         "POST /v1/experiments",
         "GET /v1/experiments/{id}",
@@ -105,6 +120,7 @@ class IvalPlatform:
         self.systems = SystemRegistry(self.root)
         self.datasets = DatasetRegistry(self.root)
         self.projects = ProjectRegistry(self.root)
+        self.models = ModelRegistry(self.root, self.projects)
         self.dataset_factory = DatasetFactory(self.projects)
         self.store = ExperimentStore(self.root)
         self.reports = ReportStore(self.root)
@@ -174,6 +190,84 @@ class IvalPlatform:
     def list_projects(self) -> list[dict[str, Any]]:
         return [item.model_dump(mode="json") for item in self.projects.list()]
 
+    def register_model(
+        self,
+        profile: ModelProfile | dict[str, Any],
+        *,
+        project_id: str = "",
+        overwrite: bool = False,
+        check_env: bool = True,
+    ) -> dict[str, Any]:
+        saved = self.models.register(
+            profile,
+            project_id=project_id,
+            overwrite=overwrite,
+            check_env=check_env,
+        )
+        return saved.model_dump(mode="json")
+
+    def register_models_file(
+        self,
+        path: str | Path,
+        *,
+        project_id: str = "",
+        overwrite: bool = False,
+        check_env: bool = True,
+    ) -> list[dict[str, Any]]:
+        saved = self.models.register_file(
+            path,
+            project_id=project_id,
+            overwrite=overwrite,
+            check_env=check_env,
+        )
+        return [item.model_dump(mode="json") for item in saved]
+
+    def list_models(
+        self,
+        *,
+        role: ModelRole | None = None,
+        project_id: str = "",
+    ) -> list[dict[str, Any]]:
+        return [
+            item.model_dump(mode="json")
+            for item in self.models.list(role=role, project_id=project_id)
+        ]
+
+    def get_model(self, profile_id: str, *, project_id: str = "") -> dict[str, Any]:
+        return self.models.get(profile_id, project_id=project_id).model_dump(mode="json")
+
+    def resolve_model(
+        self,
+        ref: str | dict[str, Any] | ModelSpec,
+        *,
+        role: ModelRole,
+        project_id: str = "",
+        validate: bool = False,
+        check_env: bool = False,
+    ) -> ModelSpec:
+        spec = resolve_model_ref(
+            ref, role=role, registry=self.models, project_id=project_id
+        )
+        if validate:
+            validate_model_spec(spec, role=role, check_env=check_env)
+        return spec
+
+    def resolve_models(
+        self,
+        raw: dict[str, Any] | ModelsConfig,
+        *,
+        project_id: str = "",
+        validate: bool = False,
+        check_env: bool = False,
+        strict_provider: bool = True,
+    ) -> ModelsConfig:
+        resolved = resolve_models_config(raw, self.models, project_id=project_id)
+        if validate:
+            validate_models_config(
+                resolved, check_env=check_env, strict_provider=strict_provider
+            )
+        return resolved
+
     def ingest_corpus(self, project_id: str) -> dict[str, Any]:
         return self.dataset_factory.ingest(project_id)
 
@@ -185,15 +279,24 @@ class IvalPlatform:
         seed: int | None = None,
         dry_run: bool = False,
         max_cost_usd: float = 0.0,
-        generator: ModelSpec | None = None,
+        generator: ModelSpec | str | dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        resolved_generator: ModelSpec | None = None
+        if generator is not None:
+            resolved_generator = self.resolve_model(
+                generator,
+                role="llm",
+                project_id=project_id,
+                validate=True,
+                check_env=True,
+            )
         return self.dataset_factory.synthesize(
             project_id,
             n,
             seed=seed,
             dry_run=dry_run,
             max_cost_usd=max_cost_usd,
-            generator=generator,
+            generator=resolved_generator,
         )
 
     def validate_dataset(self, project_id: str) -> dict[str, Any]:
@@ -427,7 +530,11 @@ class IvalPlatform:
         max_cost_usd: float = 0.0,
         run_judge: bool = False,
     ) -> dict[str, Any]:
-        loaded = matrix if isinstance(matrix, SweepMatrix) else load_sweep_matrix(matrix)
+        loaded = (
+            matrix
+            if isinstance(matrix, SweepMatrix)
+            else load_sweep_matrix(matrix, registry=self.models, project_id=project_id)
+        )
         updates: dict[str, Any] = {}
         if project_id:
             updates["project_id"] = project_id

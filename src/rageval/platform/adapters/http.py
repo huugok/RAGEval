@@ -6,6 +6,7 @@ import os
 import time
 from collections.abc import Sequence
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -20,6 +21,15 @@ from rageval.platform.models import (
 )
 
 logger = get_logger(__name__)
+
+
+def _validate_http_url(url: str, label: str) -> str:
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(f"{label} must be an http or https URL")
+    if parsed.username or parsed.password:
+        raise ValueError(f"{label} must not embed credentials")
+    return url
 
 
 class HTTPSystemAdapter:
@@ -37,6 +47,10 @@ class HTTPSystemAdapter:
         self._experiment: ExperimentConfig | None = None
         self.timeout = float(self.config.get("timeout_seconds", 30))
         self.retries = int(self.config.get("retries", 2))
+        _validate_http_url(str(self.config.get("retrieve_url", "")), "retrieve_url")
+        _validate_http_url(str(self.config.get("generate_url", "")), "generate_url")
+        if self.config.get("health_url"):
+            _validate_http_url(str(self.config["health_url"]), "health_url")
 
     def configure(self, config: ExperimentConfig) -> None:
         defaults = ModelsConfig()

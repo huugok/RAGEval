@@ -16,3 +16,5 @@ data/index/*
 !data/index/.gitkeep
 projects/
 .rageval/
+.rageval-demo/
+examples/**/.rageval/

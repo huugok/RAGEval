@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+      - name: Install dependencies
+        run: uv sync --all-groups --frozen
+      - name: Run ruff
+        run: uv run ruff check src tests
+      - name: Run mypy
+        run: uv run mypy src
+
+  test:
+    name: Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Set up Python ${{ matrix.python-version }}
+        run: uv python install ${{ matrix.python-version }}
+      - name: Install dependencies
+        run: uv sync --all-groups --frozen --python ${{ matrix.python-version }}
+      - name: Run pytest
+        run: uv run --python ${{ matrix.python-version }} pytest -q
+
+  build-and-smoke:
+    name: Build Wheel & Smoke Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+      - name: Install dependencies
+        run: uv sync --all-groups --frozen
+      - name: Run offline local quickstart
+        run: bash examples/local_quickstart/run_quickstart.sh
+      - name: Build sdist and wheel
+        run: uv build
+      - name: Smoke test installed wheel outside repository
+        run: |
+          WHEEL_PATH="$(realpath dist/*.whl)"
+          cd /tmp
+          uv venv smoke-venv --python 3.12
+          uv pip install --python smoke-venv/bin/python "$WHEEL_PATH"
+          smoke-venv/bin/ival --help >/dev/null
+          smoke-venv/bin/ival manifest >/dev/null
+          smoke-venv/bin/rageval --help >/dev/null
+          rm -rf /tmp/smoke-venv

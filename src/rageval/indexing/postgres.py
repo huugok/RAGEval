@@ -84,7 +84,10 @@ class PostgresIndexStore(BaseIndexStore):
                     "SELECT chunk_id, vector::text FROM rag_embeddings"
                 ).fetchall()
         except Exception as exc:
-            raise ValueError(f"cannot load Postgres index: {exc}") from exc
+            raise ValueError(
+                f"cannot load Postgres index ({type(exc).__name__}); "
+                "verify database connectivity and schema"
+            ) from exc
 
         if meta is not None:
             store.manifest = IndexManifest.model_validate(meta[0])

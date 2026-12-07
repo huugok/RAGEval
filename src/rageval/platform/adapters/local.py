@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import os
+from collections import OrderedDict
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
 
 from rageval.config import Settings
 from rageval.domain import Chunk, Evidence, QueryFilters, SearchHit
 from rageval.generation import RAGPipeline
+from rageval.indexing.store import BaseIndexStore
 from rageval.platform.adapters.base import GeneratedOutput, RetrievedItem
 from rageval.platform.models import (
     ExperimentConfig,
@@ -18,6 +22,24 @@ from rageval.platform.models import (
     SystemSpec,
     digest,
 )
+
+_MEMORY_STORE_CACHE: OrderedDict[tuple[Any, ...], BaseIndexStore] = OrderedDict()
+_MAX_CACHED_STORES = 8
+
+
+def _corpus_signature(source_dir: str) -> tuple[tuple[str, int, int], ...]:
+    root = Path(source_dir).expanduser().resolve()
+    if root.is_file():
+        stat = root.stat()
+        return ((root.name, stat.st_mtime_ns, stat.st_size),)
+    if not root.is_dir():
+        return ()
+    entries: list[tuple[str, int, int]] = []
+    for path in sorted(root.rglob("*")):
+        if path.is_file():
+            stat = path.stat()
+            entries.append((str(path.relative_to(root)), stat.st_mtime_ns, stat.st_size))
+    return tuple(entries)
 
 
 class LocalSystemAdapter:
@@ -143,8 +165,37 @@ class LocalSystemAdapter:
                 "min_rerank_score": config.min_rerank_score,
             }
         )
-        pipeline = RAGPipeline(settings)
         source_dir = self.config.get("source_dir")
+        if source_dir and settings.storage_backend == "memory":
+            resolved_dir = str(Path(str(source_dir)).expanduser().resolve())
+            cache_key = (
+                resolved_dir,
+                settings.embedding_provider,
+                settings.embedding_model,
+                settings.embedding_base_url,
+                settings.embedding_dim,
+                settings.chunk_size,
+                settings.chunk_overlap,
+                _corpus_signature(resolved_dir),
+            )
+            cached = _MEMORY_STORE_CACHE.get(cache_key)
+            if cached is not None:
+                _MEMORY_STORE_CACHE.move_to_end(cache_key)
+                self._pipeline = RAGPipeline(settings, store=cached)
+                return
+            pipeline = RAGPipeline(settings)
+            # Runs in a worker thread so this works from sync CLI and async API.
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pool.submit(
+                    lambda: asyncio.run(pipeline.ingest(str(source_dir), save=True))
+                ).result()
+            _MEMORY_STORE_CACHE[cache_key] = pipeline.store
+            if len(_MEMORY_STORE_CACHE) > _MAX_CACHED_STORES:
+                _MEMORY_STORE_CACHE.popitem(last=False)
+            self._pipeline = pipeline
+            return
+
+        pipeline = RAGPipeline(settings)
         if source_dir and not pipeline.store.document_ids():
             # Runs in a worker thread so this works from sync CLI and async API.
             with ThreadPoolExecutor(max_workers=1) as pool:

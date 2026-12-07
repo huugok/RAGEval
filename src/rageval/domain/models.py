@@ -108,7 +108,13 @@ class QueryFilters(BaseModel):
     metadata: dict[str, str] = Field(default_factory=dict)
     metadata_contains: dict[str, str] = Field(default_factory=dict)
 
+    @property
+    def is_empty(self) -> bool:
+        return not (self.document_ids or self.metadata or self.metadata_contains)
+
     def matches(self, chunk: Chunk, document: Document | None = None) -> bool:
+        if self.is_empty:
+            return True
         if self.document_ids and chunk.document_id not in self.document_ids:
             return False
         candidates: dict[str, str] = dict(chunk.metadata)

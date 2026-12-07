@@ -58,10 +58,17 @@ class Passage:
 
 def load_passages(corpus: str | Path) -> list[Passage]:
     source = Path(corpus).expanduser()
+    source_resolved = source.resolve()
     files = (
         [source]
         if source.is_file()
-        else sorted(path for path in source.rglob("*") if path.suffix.lower() in _EXTENSIONS)
+        else sorted(
+            path
+            for path in source.rglob("*")
+            if path.is_file()
+            and path.suffix.lower() in _EXTENSIONS
+            and path.resolve().is_relative_to(source_resolved)
+        )
     )
     passages: list[Passage] = []
     for path in files:
@@ -97,10 +104,15 @@ class DatasetFactory:
     def ingest(self, project_id: str) -> dict[str, Any]:
         spec = self._spec(project_id)
         source = Path(spec.corpus_source)
+        source_resolved = source.resolve()
         files = (
             [source]
             if source.is_file()
-            else sorted(path for path in source.rglob("*") if path.is_file())
+            else sorted(
+                path
+                for path in source.rglob("*")
+                if path.is_file() and path.resolve().is_relative_to(source_resolved)
+            )
         )
         manifest = {
             "source": str(source),
@@ -491,13 +503,16 @@ class DatasetFactory:
         cases = self._load(project_id)
         contents: dict[str, str] = {}
         source = Path(spec.corpus_source)
+        source_resolved = source.resolve()
         corpus_files = (
             [source]
             if source.is_file()
             else sorted(
                 path
                 for path in source.rglob("*")
-                if path.is_file() and path.suffix.lower() in _EXTENSIONS
+                if path.is_file()
+                and path.suffix.lower() in _EXTENSIONS
+                and path.resolve().is_relative_to(source_resolved)
             )
         )
         for path in corpus_files:

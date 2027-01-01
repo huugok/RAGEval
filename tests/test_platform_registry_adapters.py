@@ -147,9 +147,7 @@ def test_experiment_store_saves_artifacts(tmp_path: Path) -> None:
         experiment_id=config.experiment_id, config=config, metrics={"mrr": 0.5}
     )
     feedback = FeedbackReport(experiment_id=config.experiment_id, summary="ok")
-    files = store.save(
-        result, feedback, trace=[{"event": "retrieve", "case_id": "q01"}]
-    )
+    files = store.save(result, feedback, trace=[{"event": "retrieve", "case_id": "q01"}])
     assert Path(files["result"]).is_file()
     assert Path(files["trace"]).read_text().count("\n") == 1
     assert store.get(config.experiment_id).metrics["mrr"] == 0.5
@@ -324,9 +322,7 @@ def test_http_adapter_forwards_non_secret_candidate_model_config(
     monkeypatch.setattr(
         httpx,
         "Client",
-        lambda *args, **kwargs: original_client(
-            transport=httpx.MockTransport(handler)
-        ),
+        lambda *args, **kwargs: original_client(transport=httpx.MockTransport(handler)),
     )
     experiment = ExperimentConfig(
         system_id="external-test",

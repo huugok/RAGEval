@@ -126,11 +126,7 @@ def analyze(result: ExperimentResult) -> list[Finding]:
             )
         )
 
-    wrong_abstention = [
-        item.case_id
-        for item in result.cases
-        if not item.abstention_correct
-    ]
+    wrong_abstention = [item.case_id for item in result.cases if not item.abstention_correct]
     abstention_accuracy = metrics.get("abstention_accuracy", 0.0)
     if wrong_abstention:
         findings.append(
@@ -177,11 +173,9 @@ def analyze(result: ExperimentResult) -> list[Finding]:
                     "chunks or coarse relevance labels rather than a generation failure."
                 ),
                 metric_values={"citation_correctness": citation},
-                case_ids=[
-                    item.case_id
-                    for item in result.cases
-                    if item.citation_correctness < 0.6
-                ][:10],
+                case_ids=[item.case_id for item in result.cases if item.citation_correctness < 0.6][
+                    :10
+                ],
                 recommended_actions=[
                     _action(
                         "tighten_labels",

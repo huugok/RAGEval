@@ -31,12 +31,9 @@ def _validate_credential_keys(value: Any, *, allow_env_refs: bool) -> None:
             if (
                 credential_key
                 and allow_env_refs
-                and (
-                    not isinstance(nested, str)
-                    or not re.fullmatch(r"[A-Z][A-Z0-9_]*", nested)
-                )
-                ):
-                    raise ValueError("credential environment references must be variable names")
+                and (not isinstance(nested, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]*", nested))
+            ):
+                raise ValueError("credential environment references must be variable names")
             if (
                 isinstance(nested, str)
                 and (name.endswith("_url") or name == "base_url")
@@ -238,6 +235,11 @@ class ExperimentConfig(BaseModel):
     dataset_version: str = "1.0"
     system_version: str = "1.0"
 
+    @field_validator("filters")
+    @classmethod
+    def canonical_filters(cls, value: dict[str, str]) -> dict[str, str]:
+        return dict(sorted(value.items()))
+
     @property
     def experiment_id(self) -> str:
         """Stable hash of every artifact that can influence the score."""
@@ -312,6 +314,7 @@ class ComparisonResult(BaseModel):
     statistical_deltas: dict[str, dict[str, Any]] = Field(default_factory=dict)
     case_outcomes: dict[str, int] = Field(default_factory=dict)
     by_intent: dict[str, dict[str, float]] = Field(default_factory=dict)
+    warnings: list[str] = Field(default_factory=list)
     generated_at: str = Field(default_factory=utc_now)
 
 

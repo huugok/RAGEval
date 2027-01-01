@@ -3,7 +3,7 @@
 Machine-first RAG evaluation platform. All `ival` commands emit JSON to stdout and errors to stderr.
 
 ## Quick Workflow
-1. `ival manifest` — discover capabilities, endpoints, and exit codes.
+1. `ival manifest` — discover capabilities, workflow commands, and exit codes.
 2. `ival projects init <id> --corpus <dir> --language es` — create an isolated project workspace.
 3. `ival datasets synthesize <id> --n 150 --generator-json '<ModelSpec>' --max-cost-usd 3` — generate candidate cases.
 4. `ival datasets validate <id>` and `ival datasets review <id>` — verify spans and record human/agent review decisions (`gold_spans`, `reference_answer`, `required_facts`).

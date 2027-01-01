@@ -4,7 +4,6 @@
 
 - **Python 3.12+** (tested on 3.12 and 3.13)
 - **[uv](https://docs.astral.sh/uv/)** for dependency and environment management
-- *(Optional)* Docker & Docker Compose for containerized execution or PostgreSQL + pgvector
 
 ## Installation
 
@@ -25,12 +24,6 @@ uv run rageval --help
 
   ```bash
   uv sync --extra embeddings
-  ```
-
-- **PostgreSQL + pgvector storage backend:**
-
-  ```bash
-  uv sync --extra postgres
   ```
 
 - **Install as a package from a local wheel or git URL:**
@@ -55,20 +48,6 @@ To persist the workspace under `./.rageval-demo` and inspect the outputs:
 RAGEVAL_HOME=./.rageval-demo bash examples/local_quickstart/run_quickstart.sh
 RAGEVAL_HOME=./.rageval-demo uv run ival experiments list
 RAGEVAL_HOME=./.rageval-demo uv run ival tui --view overview --project demo --print
-```
-
-## Docker
-
-Build and start the HTTP API locally (bound to `127.0.0.1:8000`):
-
-```bash
-docker compose up --build
-```
-
-With PostgreSQL + pgvector:
-
-```bash
-docker compose --profile postgres up --build
 ```
 
 ## Troubleshooting

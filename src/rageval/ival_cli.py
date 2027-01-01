@@ -323,9 +323,7 @@ def main(argv: list[str] | None = None) -> int:
                     kind=args.kind,
                     description=args.description,
                     config=_config_from_args(args),
-                    capabilities=tuple(
-                        dict.fromkeys(("retrieve", "generate", *args.capability))
-                    ),
+                    capabilities=tuple(dict.fromkeys(("retrieve", "generate", *args.capability))),
                 )
                 return emit(platform.register_system(spec).model_dump(mode="json"))
             if args.action == "list":

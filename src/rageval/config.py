@@ -8,7 +8,7 @@ from typing import Any, Literal
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-StorageBackend = Literal["memory", "json", "postgres"]
+StorageBackend = Literal["memory", "json"]
 EmbeddingProvider = Literal["hashing", "sentence-transformers", "openai-compatible"]
 RetrievalMode = Literal["lexical", "semantic", "hybrid"]
 RerankerProvider = Literal["none", "lexical", "cohere", "cross_encoder", "http"]
@@ -32,7 +32,6 @@ class Settings(BaseSettings):
     storage_backend: StorageBackend = "json"
     index_dir: str = "./data/index"
     index_name: str = "default"
-    database_url: str = ""
 
     embedding_provider: EmbeddingProvider = "hashing"
     embedding_dim: int = 384
@@ -139,8 +138,6 @@ class Settings(BaseSettings):
             raise ValueError("chunk_overlap must be smaller than chunk_size")
         if self.embedding_provider == "hashing" and self.embedding_dim < 8:
             raise ValueError("hashing embedding_dim must be >= 8")
-        if self.storage_backend == "postgres" and not self.database_url:
-            raise ValueError("database_url is required for the postgres backend")
         if self.embedding_provider == "openai-compatible" and not self.embedding_base_url:
             raise ValueError("embedding_base_url is required for openai-compatible embeddings")
         if self.reranker_provider == "cohere" and not self.reranker_api_key:

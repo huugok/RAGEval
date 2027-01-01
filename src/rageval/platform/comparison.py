@@ -7,7 +7,11 @@ from typing import Any
 
 from rageval.platform.errors import ValidationError
 from rageval.platform.models import CaseResult, ComparisonResult, ExperimentResult
-from rageval.platform.stats import paired_bootstrap_test
+from rageval.platform.stats import (
+    MIN_SIGNIFICANCE_N,
+    RECOMMENDED_MIN_N,
+    paired_bootstrap_test,
+)
 
 LOWER_IS_BETTER = {
     "latency_mean_ms",
@@ -42,9 +46,7 @@ _AGG_TO_CASE_METRIC = {
 
 
 def _case_quality(case: CaseResult) -> float:
-    correctness = (
-        case.required_facts_recall if case.required_fact_count else case.answer_relevance
-    )
+    correctness = case.required_facts_recall if case.required_fact_count else case.answer_relevance
     return (
         0.35 * correctness
         + 0.30 * case.faithfulness
@@ -67,12 +69,37 @@ def compare(baseline: ExperimentResult, candidate: ExperimentResult) -> Comparis
     base_map = {(c.case_id, c.repetition): c for c in baseline.cases}
     cand_map = {(c.case_id, c.repetition): c for c in candidate.cases}
     shared_keys = sorted(set(base_map) & set(cand_map))
+    missing_in_candidate = sorted(set(base_map) - set(cand_map))
+    missing_in_baseline = sorted(set(cand_map) - set(base_map))
+
+    warnings: list[str] = []
+    if missing_in_candidate or missing_in_baseline:
+        warnings.append(
+            f"mismatched case/repetition pairs: {len(missing_in_candidate)} missing in candidate, "
+            f"{len(missing_in_baseline)} missing in baseline; "
+            f"only {len(shared_keys)} shared pairs compared"
+        )
+    if baseline.config.repetitions != candidate.config.repetitions:
+        warnings.append(
+            f"repetition count differs (baseline={baseline.config.repetitions}, "
+            f"candidate={candidate.config.repetitions})"
+        )
+    if len(shared_keys) < MIN_SIGNIFICANCE_N:
+        warnings.append(
+            f"shared sample size n={len(shared_keys)} is too small for statistical significance "
+            f"(minimum n={MIN_SIGNIFICANCE_N} required)"
+        )
+    elif len(shared_keys) < RECOMMENDED_MIN_N:
+        warnings.append(
+            f"shared sample size n={len(shared_keys)} has low statistical power "
+            f"(recommended n>={RECOMMENDED_MIN_N})"
+        )
 
     statistical_deltas: dict[str, dict[str, Any]] = {}
     case_outcomes: dict[str, int] = {"wins": 0, "losses": 0, "ties": 0}
     by_intent_acc: dict[str, list[float]] = defaultdict(list)
 
-    if len(shared_keys) >= 2:
+    if shared_keys:
         for metric in _PAIRED_METRICS:
             base_vals = [float(getattr(base_map[k], metric)) for k in shared_keys]
             cand_vals = [float(getattr(cand_map[k], metric)) for k in shared_keys]
@@ -104,7 +131,7 @@ def compare(baseline: ExperimentResult, candidate: ExperimentResult) -> Comparis
             continue
         stat_key = _AGG_TO_CASE_METRIC.get(metric_name, metric_name)
         stat = statistical_deltas.get(stat_key)
-        if stat is not None and len(shared_keys) >= 5 and not stat["significant"]:
+        if stat is not None and not stat["significant"]:
             continue
         better = delta < 0 if metric_name in LOWER_IS_BETTER else delta > 0
         before = baseline.metrics.get(metric_name, 0.0)
@@ -121,4 +148,5 @@ def compare(baseline: ExperimentResult, candidate: ExperimentResult) -> Comparis
         statistical_deltas=statistical_deltas,
         case_outcomes=case_outcomes,
         by_intent=by_intent,
+        warnings=warnings,
     )

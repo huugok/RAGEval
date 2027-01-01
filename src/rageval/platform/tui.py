@@ -452,9 +452,7 @@ def render_snapshot(
         lines = render_experiment_detail(platform, experiment_id, project_id=project_id)
     elif view == "compare":
         if not baseline_id or not candidate_id:
-            raise ValidationError(
-                "--baseline and --candidate are required for --view compare"
-            )
+            raise ValidationError("--baseline and --candidate are required for --view compare")
         lines = render_comparison(platform, baseline_id, candidate_id)
     else:
         raise ValidationError(f"unknown tui view '{view}'")

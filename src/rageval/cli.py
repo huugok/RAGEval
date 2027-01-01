@@ -40,10 +40,6 @@ def build_parser() -> argparse.ArgumentParser:
     benchmark.add_argument("--top-k", type=int)
     benchmark.add_argument("--output", default="")
 
-    serve = sub.add_parser("serve", help="start the HTTP API")
-    serve.add_argument("--host", default="127.0.0.1")
-    serve.add_argument("--port", type=int, default=8000)
-
     return parser
 
 
@@ -51,12 +47,6 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     settings: Settings = get_settings()
     configure_logging(settings)
-
-    if args.command == "serve":
-        import uvicorn
-
-        uvicorn.run("rageval.api.app:app", host=args.host, port=args.port)
-        return 0
 
     pipeline = RAGPipeline(settings)
 

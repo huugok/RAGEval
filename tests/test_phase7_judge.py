@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
-from fastapi import FastAPI
 from pydantic import ValidationError
 
-from rageval.api.v1 import create_v1_router
 from rageval.evaluation.datasets import GoldenCase, GoldenDataset
 from rageval.evaluation.judge import (
     CalibrationLabel,
@@ -548,38 +545,3 @@ def test_http_judge_endpoint_and_cli_command_are_machine_friendly(
         "experiment-1",
         "project-1",
     )
-
-    platform = IvalPlatform(tmp_path)
-    platform.judge_experiment = lambda experiment_id, project_id="": {
-        "experiment_id": experiment_id,
-        "project_id": project_id,
-        "judged_count": 1,
-    }
-    platform.get_judge_report = lambda experiment_id: {
-        "experiment_id": experiment_id,
-        "judged_count": 1,
-    }
-    app = FastAPI()
-    app.include_router(create_v1_router(platform))
-
-    async def scenario() -> None:
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            response = await client.post(
-                "/v1/judge/experiment-1",
-                json={"project_id": "project-1"},
-            )
-            assert response.status_code == 200
-            assert response.json() == {
-                "experiment_id": "experiment-1",
-                "project_id": "project-1",
-                "judged_count": 1,
-            }
-            stored = await client.get("/v1/experiments/experiment-1/judge")
-            assert stored.status_code == 200
-            assert stored.json() == {
-                "experiment_id": "experiment-1",
-                "judged_count": 1,
-            }
-
-    asyncio.run(scenario())

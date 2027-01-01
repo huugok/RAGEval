@@ -145,19 +145,23 @@ def test_import_logs_anonymizes_and_deduplicates(tmp_path: Path) -> None:
     logs.write_text(
         "\n".join(
             [
-                json.dumps({
-                    "query": (
-                        "Ana Pérez DNI 12345678Z, ana@example.com, 612 345 678, "
-                        "IBAN ES9121000418450200051332"
-                    )
-                }),
+                json.dumps(
+                    {
+                        "query": (
+                            "Ana Pérez DNI 12345678Z, ana@example.com, 612 345 678, "
+                            "IBAN ES9121000418450200051332"
+                        )
+                    }
+                ),
                 json.dumps({"text": "Consulta sobre la póliza"}),
-                json.dumps({
-                    "query": (
-                        "Ana Pérez DNI 12345678Z, ana@example.com, 612 345 678, "
-                        "IBAN ES9121000418450200051332"
-                    )
-                }),
+                json.dumps(
+                    {
+                        "query": (
+                            "Ana Pérez DNI 12345678Z, ana@example.com, 612 345 678, "
+                            "IBAN ES9121000418450200051332"
+                        )
+                    }
+                ),
             ]
         )
         + "\n",

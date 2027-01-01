@@ -61,46 +61,25 @@ MANIFEST: dict[str, Any] = {
     "version": "1.0.0",
     "description": "Agent-native RAG evaluation and benchmarking platform",
     "schema_version": "1.0",
-    "interfaces": ["cli", "http"],
+    "interfaces": ["cli"],
     "workflow": [
         "ival projects init <id> --corpus <dir> --language <lang> to create a project",
         "ival datasets synthesize <project> --n 150 --generator-json <model> (or template)",
         "ival datasets validate <project> && ival datasets review <project>",
         "ival datasets freeze <project> --split 60/40 --seed 7 to lock dev/test",
         "ival models register / list / get to manage reusable model profiles",
-        "POST /v1/systems (or `ival systems register`) to register a RAG system",
-        "`ival sweep --matrix candidates.yaml --project <project> --split dev` to benchmark models",
-        "POST /v1/experiments to run a single evaluation",
-        "GET /v1/experiments/{id}/feedback for actionable findings",
-        "POST /v1/compare to diff two experiment ids with paired bootstrap",
-        "GET /v1/experiments/{id}/scorecard for rubric scoring + 95% CIs",
-        "GET /v1/leaderboard to rank candidates on quality/cost/latency Pareto",
-        "POST /v1/decide for a deterministic winner or tie",
-        "POST /v1/judge/{id} to evaluate answers with the configured LLM judge/panel",
-        "GET /v1/experiments/{id}/judge for cached pointwise verdicts",
-        "`ival judge calibrate` to measure agreement with human labels",
-        "`ival tui` to inspect results interactively in the terminal (or `--print`)",
-    ],
-    "endpoints": [
-        "GET /v1/manifest",
-        "GET /v1/systems",
-        "POST /v1/systems",
-        "GET /v1/systems/{id}/health",
-        "GET /v1/datasets",
-        "POST /v1/datasets",
-        "GET /v1/models",
-        "POST /v1/models",
-        "GET /v1/models/{id}",
-        "GET /v1/experiments",
-        "POST /v1/experiments",
-        "GET /v1/experiments/{id}",
-        "GET /v1/experiments/{id}/feedback",
-        "POST /v1/compare",
-        "GET /v1/experiments/{id}/scorecard",
-        "GET /v1/leaderboard",
-        "POST /v1/decide",
-        "POST /v1/judge/{experiment_id}",
-        "GET /v1/experiments/{id}/judge",
+        "ival systems register to register a local or external HTTP RAG system",
+        "ival sweep --matrix candidates.yaml --project <project> --split dev to benchmark models",
+        "ival experiments run to run a single evaluation",
+        "ival feedback <id> for actionable findings",
+        "ival compare <baseline_id> <candidate_id> for paired bootstrap comparison",
+        "ival scorecard <id> for rubric scoring + 95% CIs",
+        "ival leaderboard to rank candidates on quality/cost/latency Pareto",
+        "ival decide for a deterministic winner or tie",
+        "ival judge run <id> to evaluate answers with the configured LLM judge/panel",
+        "ival judge get <id> for cached pointwise verdicts",
+        "ival judge calibrate to measure agreement with human labels",
+        "ival tui to inspect results interactively in the terminal (or --print)",
     ],
     "error_codes": [
         "validation_error",
@@ -245,9 +224,7 @@ class IvalPlatform:
         validate: bool = False,
         check_env: bool = False,
     ) -> ModelSpec:
-        spec = resolve_model_ref(
-            ref, role=role, registry=self.models, project_id=project_id
-        )
+        spec = resolve_model_ref(ref, role=role, registry=self.models, project_id=project_id)
         if validate:
             validate_model_spec(spec, role=role, check_env=check_env)
         return spec
@@ -263,9 +240,7 @@ class IvalPlatform:
     ) -> ModelsConfig:
         resolved = resolve_models_config(raw, self.models, project_id=project_id)
         if validate:
-            validate_models_config(
-                resolved, check_env=check_env, strict_provider=strict_provider
-            )
+            validate_models_config(resolved, check_env=check_env, strict_provider=strict_provider)
         return resolved
 
     def ingest_corpus(self, project_id: str) -> dict[str, Any]:

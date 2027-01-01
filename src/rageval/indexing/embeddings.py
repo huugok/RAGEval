@@ -192,7 +192,5 @@ def make_embedding_provider(
     if name == "sentence-transformers":
         return SentenceTransformerEmbeddingProvider(model_name or model, dimension)
     if name == "openai-compatible":
-        return OpenAICompatibleEmbeddingProvider(
-            base_url, model_name or model, api_key, dimension
-        )
+        return OpenAICompatibleEmbeddingProvider(base_url, model_name or model, api_key, dimension)
     raise ValueError(f"unknown embedding provider: {name}")

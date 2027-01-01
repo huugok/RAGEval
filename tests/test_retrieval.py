@@ -25,9 +25,7 @@ def build_service(settings: Settings | None = None) -> RetrievalService:
         document = Document.from_source(
             f"file:///{document_id}.txt", text, title=document_id, metadata={"team": team}
         )
-        chunk = Chunk.create(
-            document_id=document.id, text=text, ordinal=0
-        )
+        chunk = Chunk.create(document_id=document.id, text=text, ordinal=0)
         store.upsert_document(document, [chunk])
     Indexer(store, provider).sync()
     return RetrievalService(store, provider, settings)
@@ -79,9 +77,15 @@ def test_filters_apply_to_all_modes() -> None:
             service.store.documents[hit.chunk.document_id].metadata["team"] == "team-legal"
             for hit in hits
         )
-    assert service.retrieve(
-        "arrendamiento", mode="hybrid", top_k=10, filters=QueryFilters(document_ids=("missing",))
-    ) == []
+    assert (
+        service.retrieve(
+            "arrendamiento",
+            mode="hybrid",
+            top_k=10,
+            filters=QueryFilters(document_ids=("missing",)),
+        )
+        == []
+    )
 
 
 def test_retrieval_validates_inputs() -> None:

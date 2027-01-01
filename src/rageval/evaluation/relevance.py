@@ -17,8 +17,26 @@ from typing import Protocol
 from rageval.evaluation.datasets import GoldSpan
 from rageval.evaluation.text import normalize_text
 
-_OVERLAP_STOPWORDS = {"a", "al", "and", "de", "del", "el", "en", "for", "la", "las",
-                      "los", "of", "por", "the", "to", "un", "una", "y"}
+_OVERLAP_STOPWORDS = {
+    "a",
+    "al",
+    "and",
+    "de",
+    "del",
+    "el",
+    "en",
+    "for",
+    "la",
+    "las",
+    "los",
+    "of",
+    "por",
+    "the",
+    "to",
+    "un",
+    "una",
+    "y",
+}
 
 
 class RetrievedLike(Protocol):

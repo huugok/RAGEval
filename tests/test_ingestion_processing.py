@@ -79,22 +79,16 @@ def test_chunker_handles_very_long_sentences_without_loss() -> None:
 def test_ingestion_is_idempotent_and_versions_changes(sink: MemorySink, settings: Settings) -> None:
     pipeline = IngestionPipeline(sink, settings)
     first = pipeline.ingest_source(
-        RawSource(
-            source_id="file:///a.md", content=SAMPLE, title="Póliza"
-        )
+        RawSource(source_id="file:///a.md", content=SAMPLE, title="Póliza")
     )
     assert first.status == "created" and first.version == 1
     again = pipeline.ingest_source(
-        RawSource(
-            source_id="file:///a.md", content=SAMPLE, title="Póliza"
-        )
+        RawSource(source_id="file:///a.md", content=SAMPLE, title="Póliza")
     )
     assert again.status == "unchanged" and len(sink.chunks[first.document_id]) == first.chunk_count
 
     changed = pipeline.ingest_source(
-        RawSource(
-            source_id="file:///a.md", content=SAMPLE + "\nNueva cláusula.", title="Póliza"
-        )
+        RawSource(source_id="file:///a.md", content=SAMPLE + "\nNueva cláusula.", title="Póliza")
     )
     assert changed.status == "updated" and changed.version == 2
 

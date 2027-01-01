@@ -1,22 +1,22 @@
 # RAGEval / Ival
 
-**Agent-native RAG evaluation and benchmarking platform** with a modular reference RAG core.
+**Agent-native RAG evaluation and benchmarking platform** with a modular reference RAG core, built for local development and reproducible CLI evaluation.
 
-RAGEval (`Ival`) lets developers and coding agents create versioned evaluation datasets, register local or external HTTP RAG systems, run reproducible experiments and parameter sweeps, diagnose retrieval/generation failures, and compare candidates statistically — all from a JSON-first CLI (`ival`) and HTTP API (`/v1/*`).
+RAGEval (`Ival`) lets developers and coding agents create versioned evaluation datasets, register local or external HTTP RAG systems, run reproducible experiments and parameter sweeps, diagnose retrieval/generation failures, and compare candidates statistically — all from a JSON-first CLI (`ival`) with zero external databases required.
 
 ---
 
 ## Why Ival?
 
-- **Agent-native JSON interface:** Every `ival` command (except the interactive `ival tui`) emits structured JSON to `stdout` and errors to `stderr`, with machine-discoverable capabilities via `ival manifest`.
+- **Agent-native JSON CLI:** Every `ival` command (except the interactive `ival tui`) emits structured JSON to `stdout` and errors to `stderr`, with machine-discoverable capabilities via `ival manifest`.
 - **Two-part architecture:**
   - **RAG Core (`rageval`):** A deterministic, offline-capable reference RAG pipeline (heading-aware chunking, BM25 + dense vector + RRF hybrid retrieval, reranking, grounded generation with citation validation and abstention).
-  - **Ival Platform (`ival`):** Evaluates both the built-in `local` adapter and arbitrary external RAG systems via `http` adapters.
+  - **Ival Platform (`ival`):** Evaluates both the built-in `local` adapter and external HTTP RAG systems via `http` adapters.
 - **Fair & reproducible benchmarking:**
   - Immutable frozen `dev` / `test` dataset splits (`datasets/v1/`) with `gold_spans` and `required_facts`.
   - Comparison modes: `end_to_end`, `fixed_retrieval` (evidence fingerprints + disk cache to isolate LLM changes), and `gold_context`.
   - Model-aware experiment identity hashes, parameter sweeps (`ival sweep`), deterministic rubrics/gates, and paired bootstrap significance tests (`ival compare`).
-- **Offline-first by default:** Runs end-to-end with zero API keys, zero external services, and zero Docker containers.
+- **Local & offline-first by default:** Runs end-to-end with zero API keys, zero databases, and zero Docker containers.
 
 ---
 
@@ -53,15 +53,15 @@ RAGEVAL_HOME=./.rageval-demo uv run ival experiments list
 | --- | --- | --- |
 | **Local Demo Mode** | Quickstart, CI, offline development, deterministic baselines | None (uses `hashing` embeddings, `lexical` reranker, `extractive` generator) |
 | **External Provider Mode** | Benchmarking OpenAI, OpenRouter, Cohere, Ollama, or local cross-encoders | Set env vars referenced by `api_key_env` in [examples/models.example.yaml](examples/models.example.yaml); optional `--extra embeddings` for `sentence-transformers` |
-| **Custom HTTP RAG Mode** | Evaluating your own RAG service | Expose `POST /retrieve` and `POST /generate` (see [examples/http_adapter/README.md](examples/http_adapter/README.md)) |
+| **Custom HTTP RAG Mode** | Evaluating your own external RAG service | Expose `POST /retrieve` and `POST /generate` (see [examples/http_adapter/README.md](examples/http_adapter/README.md)) |
 
 ---
 
-## Core CLI & API Overview
+## Core CLI Overview
 
 ### Ival Platform CLI (`ival`)
 
-- `ival manifest` — discover capabilities, endpoints, and exit codes.
+- `ival manifest` — discover capabilities, workflow commands, and exit codes.
 - `ival projects init <id> --corpus <dir> --language es` — create an isolated project workspace.
 - `ival datasets synthesize|validate|review|freeze <project>` — build and lock immutable `dev`/`test` splits.
 - `ival systems register|list|health` — register `local` or `http` RAG systems.
@@ -72,17 +72,14 @@ RAGEVAL_HOME=./.rageval-demo uv run ival experiments list
 - `ival judge run|get|calibrate` — optional LLM-as-a-judge scoring and human-label calibration.
 - `ival tui [--print]` — interactive terminal UI or formatted snapshot.
 
-### Reference RAG CLI (`rageval`) & HTTP Server
+### Reference RAG CLI (`rageval`)
 
 ```bash
 uv run rageval ingest ./datasets/golden/documents
 uv run rageval query "¿Qué cubre la póliza?" --json
 uv run rageval evaluate --dataset datasets/golden/queries.jsonl
 uv run rageval benchmark --output reports/benchmark.json
-uv run rageval serve --host 127.0.0.1 --port 8000
 ```
-
-> **Security notice:** The FastAPI HTTP server (`/health`, `/query`, `/ingest`, `/evaluate`, `/documents`, and `/v1/*`) has **no built-in authentication**. Bind only to `127.0.0.1` for local use or place it behind an authenticated reverse proxy. See [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -96,30 +93,28 @@ src/rageval/
   domain/            Typed contracts (Document, Chunk, SearchHit, Answer, etc.)
   ingestion/         Filesystem connector, parsing, content-hash deduplication
   processing/        Heading-aware chunking
-  indexing/          Embeddings, BM25 lexical index, NumPy vector index, JSON/Postgres stores
+  indexing/          Embeddings, BM25 lexical index, NumPy vector index, JSON/memory stores
   retrieval/         Lexical, semantic, and hybrid RRF strategies
-  reranking/         None, lexical, Cohere, local cross-encoder, and HTTP rerankers
+  reranking/         None, lexical, Cohere, cross-encoder, and HTTP rerankers
   generation/        Context assembly, grounded citation validation, abstention
   evaluation/        Datasets (v1/v2), gold-span relevance, metrics, LLM judge, runner
   platform/          Projects, dataset factory, adapters (local/http), evidence cache,
                      model profiles, diagnostics, scoring, bootstrap stats, sweeps, TUI
-  api/               FastAPI app (`/` core routes and `/v1/*` platform routes)
 examples/            Zero-key quickstart, mock HTTP RAG server, model profile catalog
 datasets/            Sample golden corpus & queries (`golden/`, `agent/`)
-docs/                Architecture, ADRs, methodology, CLI/API references
-tests/               Automated test suite (offline by default)
+docs/                Architecture, ADRs, methodology, CLI reference
+tests/               Automated test suite (100% offline)
 ```
 
 ---
 
 ## Documentation
 
-- [Getting Started](docs/GETTING_STARTED.md) — installation, Docker, and troubleshooting
-- [Concepts](docs/CONCEPTS.md) — projects, frozen datasets, adapters, comparison modes, sweeps
+- [Getting Started](docs/GETTING_STARTED.md) — installation and troubleshooting
+- [Concepts](docs/CONCEPTS.md) — projects, frozen datasets, adapters, comparison modes, identity, sweeps
 - [Configuration](docs/CONFIGURATION.md) — environment variables, defaults, and secret handling
-- [Integrations](docs/INTEGRATIONS.md) — HTTP RAG adapter contract and external model providers
+- [Integrations](docs/INTEGRATIONS.md) — external HTTP RAG adapter contract and model providers
 - [CLI Reference](docs/CLI_REFERENCE.md) — all `ival` and `rageval` commands
-- [HTTP API Reference](docs/API_REFERENCE.md) — `/` and `/v1/*` endpoints and parity notes
 - [Evaluation Methodology](docs/EVALUATION_METHODOLOGY.md) — metrics, rubrics, calibration, statistics
 - [Agent Interface](docs/AGENT_INTERFACE.md) — machine-first protocol for coding agents
 - [Architecture](docs/ARCHITECTURE.md) & [Platform Architecture](docs/PLATFORM_ARCHITECTURE.md) & [ADRs](docs/ADR/)

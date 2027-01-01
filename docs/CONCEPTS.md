@@ -34,7 +34,18 @@ Reusable model configurations (`ModelProfile`) for `embedding`, `reranker`, `llm
 
 ## Experiments, Identity & Reproducibility
 
-Each experiment receives a deterministic 16-character `experiment_id` derived from the dataset hash, system fingerprint, model specs, and experiment parameters. Re-running an identical configuration reuses the persisted `result.json`, `trace.jsonl`, and `feedback.json` artifacts.
+Each experiment receives a deterministic 16-character `experiment_id` derived from the SHA-256 of the canonical `ExperimentConfig` JSON payload (`ExperimentStore` never overwrites an existing `experiment_id`).
+
+| Included in `experiment_id` | Purpose |
+| --- | --- |
+| `system_id`, `system_version` | Identifies the evaluated RAG system and version |
+| `dataset_id`, `dataset_checksum` | Binds the run to the exact dataset bytes |
+| `models` (`llm`, `embedding`, `reranker`, `judge`, `judges`, `prompt_hash`, `judge_hash`, `rubric_hash`) | Captures every model spec, prompt template, and rubric hash |
+| `top_k`, `gold_span_overlap`, `comparison_mode`, `retrieval_system_id`, `retrieval_mode`, `reranker`, `alpha`, `min_rerank_score`, `repetitions`, `filters` (sorted keys) | Captures all retrieval, generation, and evaluation parameters |
+| `code_version`, `git_sha` | Tracks the code revision (`code_revision()` when omitted) |
+
+- **Excluded field:** `dataset_version` (human label) is excluded so relabeling without content changes does not invalidate identity; `dataset_checksum` is authoritative.
+- **Deterministic tests:** Pass an explicit `git_sha` on `ExperimentConfig` to isolate reproducible test runs from the live repository `HEAD`.
 
 ## Sweeps & Pareto Selection
 

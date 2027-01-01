@@ -1,11 +1,8 @@
 # Agent interface
 
-Ival exposes a machine-first JSON CLI (`ival`) and HTTP API (`/v1/*`).
+Ival exposes a machine-first JSON CLI (`ival`).
 CLI commands emit JSON to `stdout` and errors to `stderr` (except `ival tui`,
 which renders an interactive terminal UI or formatted snapshot with `--print`).
-Note that project/dataset curation, `diagnose`, `judge calibrate`, `sweep`,
-and `tui` are currently CLI-only; see [API_REFERENCE.md](API_REFERENCE.md) for
-the exact `/v1/*` HTTP endpoints.
 
 ## CLI (`ival`)
 
@@ -63,37 +60,6 @@ stdout contains one JSON object per command; errors go to stderr as:
 ```
 
 Exit codes: `0` success, `2` validation, `3` runtime, `4` not found.
-
-## HTTP API
-
-`GET /v1/manifest` returns the capability document (endpoints, workflow, error
-codes and exit codes). Example full loop:
-
-```bash
-curl -X POST localhost:8000/v1/systems -H 'Content-Type: application/json' -d '{
-  "id":"local-ref","name":"Reference","kind":"local",
-  "config":{"source_dir":"datasets/golden/documents","storage_backend":"memory"}}'
-
-curl -X POST localhost:8000/v1/datasets -H 'Content-Type: application/json' -d '{
-  "path":"datasets/golden/queries.jsonl","id":"gold",
-  "corpus":"datasets/golden/documents"}'
-
-curl -X POST localhost:8000/v1/experiments -H 'Content-Type: application/json' -d '{
-  "system_id":"local-ref","dataset_id":"gold","top_k":10,
-  "gold_span_overlap":0.6,"retrieval_mode":"hybrid"}'
-```
-
-Response:
-
-```json
-{
-  "experiment_id": "...",
-  "status": "completed",
-  "metrics": {"recall_at_k": 0.8, "mrr": 0.69, "latency_p95_ms": 1.5},
-  "artifacts": {"result": "...", "trace": "...", "feedback": "..."},
-  "feedback": {"findings": [{"code": "...", "severity": "...", "recommended_actions": []}]}
-}
-```
 
 ## Connecting an external RAG system
 

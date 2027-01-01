@@ -72,9 +72,7 @@ def answer_faithfulness(answer: Answer) -> float:
     """Fraction of cited sentences supported by the full cited passage."""
     if answer.abstained or not answer.text:
         return 0.0
-    quotes = {
-        citation.chunk_id: normalize_text(citation.quote) for citation in answer.citations
-    }
+    quotes = {citation.chunk_id: normalize_text(citation.quote) for citation in answer.citations}
     sentences = _sentences(answer.text)
     if not sentences:
         return 0.0
@@ -84,7 +82,17 @@ def answer_faithfulness(answer: Answer) -> float:
         quote = " ".join(quotes.get(marker, "") for marker in markers)
         content = normalize_text(_CITATION.sub("", sentence))
         terms = set(content.split()) - {
-            "la", "el", "los", "las", "de", "por", "que", "un", "una", "y", "en",
+            "la",
+            "el",
+            "los",
+            "las",
+            "de",
+            "por",
+            "que",
+            "un",
+            "una",
+            "y",
+            "en",
         }
         if not terms or (quote and sum(1 for term in terms if term in quote) / len(terms) >= 0.6):
             supported += 1
@@ -120,9 +128,7 @@ def citation_format_rate(answer: Answer) -> float:
     if not sentences:
         return 0.0
     cited = {citation.chunk_id for citation in answer.citations}
-    valid = sum(
-        1 for sentence in sentences if cited.intersection(_CITATION.findall(sentence))
-    )
+    valid = sum(1 for sentence in sentences if cited.intersection(_CITATION.findall(sentence)))
     return valid / len(sentences)
 
 
@@ -130,9 +136,9 @@ def citation_correctness(answer: Answer, relevant_chunk_ids: set[str]) -> float:
     """Every citation must point to a retrieved chunk overlapping a gold span."""
     if not answer.citations:
         return 0.0
-    return sum(
-        1 for citation in answer.citations if citation.chunk_id in relevant_chunk_ids
-    ) / len(answer.citations)
+    return sum(1 for citation in answer.citations if citation.chunk_id in relevant_chunk_ids) / len(
+        answer.citations
+    )
 
 
 def detect_behavior(answer: Answer) -> str:

@@ -62,9 +62,7 @@ def test_context_selector_diversifies_and_respects_budget() -> None:
         )
         for index in range(4)
     ]
-    evidence.append(
-        Evidence(hit=hit("Texto del documento dos", "d2", 0.8), rerank_score=0.8)
-    )
+    evidence.append(Evidence(hit=hit("Texto del documento dos", "d2", 0.8), rerank_score=0.8))
     selected = ContextSelector(max_chars=80, max_per_document=1).select(evidence)
     assert len(selected) == 2
     assert {item.hit.chunk.document_id for item in selected} == {"d1", "d2"}

@@ -27,7 +27,12 @@
 
 ## 5. Statistical Comparison & Limitations
 
-- `ival compare <baseline_id> <candidate_id>` computes per-case `wins`, `losses`, `ties`, mean metric deltas, and **95% paired bootstrap confidence intervals** (`seed=7`, `n_resamples=1000` by default).
+- `ival compare <baseline_id> <candidate_id>` pairs observations by `(case_id, repetition)`, computes per-case `wins`, `losses`, `ties`, direction-aware metric deltas (`LOWER_IS_BETTER` for latency, cost, `forbidden_claims_rate`, and `unsafe_compliance_rate`), and **95% paired bootstrap confidence intervals** (`seed=7`, `n_resamples=1000` by default).
+- **Constant-difference & small-sample guardrails (`stats.py`):**
+  - When all paired differences are identical (`atol=1e-12`), `paired_bootstrap_test` uses the exact two-sided sign-test p-value (`2 * 0.5**n`) instead of reporting `p = 0.0`.
+  - Statistical significance requires **`n >= 6`** (`MIN_SIGNIFICANCE_N = 6`, where `2 * 0.5**6 = 0.03125 < 0.05`). Samples with `n < 6` never declare significance and emit an explicit warning.
+  - Samples with `n < 20` (`RECOMMENDED_MIN_N = 20`) are flagged with `underpowered=True` and a low-statistical-power warning.
+  - `compare()` also emits explicit warnings in `ComparisonResult.warnings` when `(case_id, repetition)` pairs are missing in either experiment or when `repetitions` differ.
 - **Limitations:**
   - Small datasets (`n < 20`) produce wide bootstrap intervals and low statistical power; treat single-case deltas cautiously.
   - Default `hashing` embeddings + `extractive` generation are designed for deterministic offline testing and structural baselines, not semantic SOTA quality.

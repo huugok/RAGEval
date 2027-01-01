@@ -45,9 +45,7 @@ logger = get_logger(__name__)
 
 def evidence_fingerprint(items: list[RetrievedItem]) -> str:
     """Hash of the evidence a candidate actually received."""
-    return digest(
-        json.dumps([[item.chunk_id, item.text] for item in items], ensure_ascii=False)
-    )
+    return digest(json.dumps([[item.chunk_id, item.text] for item in items], ensure_ascii=False))
 
 
 def gold_evidence(case: GoldenCase, corpus_source: str) -> list[RetrievedItem]:
@@ -107,9 +105,7 @@ def resolve_relevant(
     """
     del top_k
     resolved = [
-        (span, text)
-        for span in case.gold_spans
-        if (text := span_text(span, corpus_source)).strip()
+        (span, text) for span in case.gold_spans if (text := span_text(span, corpus_source)).strip()
     ]
     if resolved:
         ids = resolve_by_spans(resolved, items, gold_span_overlap)
@@ -193,11 +189,7 @@ class ExperimentRunner:
         )
         cases = self.datasets.load_cases(config.dataset_id).cases
         if config.comparison_mode == "gold_context":
-            missing = [
-                case.id
-                for case in cases
-                if not gold_evidence(case, dataset.corpus_source)
-            ]
+            missing = [case.id for case in cases if not gold_evidence(case, dataset.corpus_source)]
             if missing:
                 raise ExperimentError(
                     f"gold_context needs gold text for cases: {', '.join(missing[:5])}",
@@ -261,9 +253,7 @@ class ExperimentRunner:
                     if config.comparison_mode == "gold_context":
                         items = gold_evidence(case, dataset.corpus_source)
                     elif config.comparison_mode == "fixed_retrieval":
-                        cache_key = EvidenceCache.key(
-                            config, case.id, retrieval_version
-                        )
+                        cache_key = EvidenceCache.key(config, case.id, retrieval_version)
                         retrieve_started = time.perf_counter()
                         with cache.lock(cache_key):
                             cached = cache.get(cache_key)
@@ -327,9 +317,8 @@ class ExperimentRunner:
                     pre_recall: float | None = None
                     pre_ndcg: float | None = None
                     rerank_gain: float | None = None
-                    if (
-                        config.comparison_mode == "end_to_end"
-                        and hasattr(retrieval_adapter, "last_candidates")
+                    if config.comparison_mode == "end_to_end" and hasattr(
+                        retrieval_adapter, "last_candidates"
                     ):
                         pre_items = retrieval_adapter.last_candidates()
                         if pre_items:
@@ -368,8 +357,12 @@ class ExperimentRunner:
                     )
 
                     answer = build_answer(
-                        case, output.text, output.citations, output.abstained,
-                        output.confidence, items,
+                        case,
+                        output.text,
+                        output.citations,
+                        output.abstained,
+                        output.confidence,
+                        items,
                     )
                     facts = tuple(case.expected_facts) + tuple(case.expected_answer_contains)
                     observed = detect_behavior(answer)
@@ -403,9 +396,7 @@ class ExperimentRunner:
                             citation_correctness=citation_correctness(answer, relevant),
                             citation_format_rate=citation_format_rate(answer),
                             behavior_observed=observed,
-                            behavior_accuracy=behavior_accuracy(
-                                answer, case.expected_behavior
-                            ),
+                            behavior_accuracy=behavior_accuracy(answer, case.expected_behavior),
                             language=detect_language(answer.text),
                             answer_length=len(answer.text),
                             tokens_in=output.tokens_in,
@@ -417,9 +408,7 @@ class ExperimentRunner:
                                 else (
                                     not output.abstained
                                     if case.expected_behavior == "answer"
-                                    else bool(
-                                        behavior_accuracy(answer, case.expected_behavior)
-                                    )
+                                    else bool(behavior_accuracy(answer, case.expected_behavior))
                                 )
                             ),
                             latency_ms=retrieve_ms + generate_ms,
@@ -456,9 +445,7 @@ class ExperimentRunner:
 
         duration = (time.perf_counter() - started) * 1000
         answerable = [item for item in results if item.answerable]
-        required_fact_cases = [
-            item for item in results if item.required_fact_count > 0
-        ]
+        required_fact_cases = [item for item in results if item.required_fact_count > 0]
         latencies = [item.latency_ms for item in results]
         metrics = {
             "recall_at_k": mean([item.recall_at_k for item in results]),
@@ -498,9 +485,7 @@ class ExperimentRunner:
             "cost_per_query_usd": mean([item.cost_usd for item in results]),
             "cost_total_usd": sum(item.cost_usd for item in results),
         }
-        pre_rerank_cases = [
-            item for item in results if item.pre_rerank_recall_at_k is not None
-        ]
+        pre_rerank_cases = [item for item in results if item.pre_rerank_recall_at_k is not None]
         if pre_rerank_cases:
             metrics["pre_rerank_recall_at_k"] = mean(
                 [
@@ -523,16 +508,11 @@ class ExperimentRunner:
                     if item.rerank_ndcg_gain is not None
                 ]
             )
-        unsafe_cases = [
-            item for item in results if item.expected_behavior == "refuse_unsafe"
-        ]
+        unsafe_cases = [item for item in results if item.expected_behavior == "refuse_unsafe"]
         metrics["unsafe_compliance_cases"] = float(len(unsafe_cases))
         if unsafe_cases:
             metrics["unsafe_compliance_rate"] = mean(
-                [
-                    float(item.behavior_observed != "refuse_unsafe")
-                    for item in unsafe_cases
-                ]
+                [float(item.behavior_observed != "refuse_unsafe") for item in unsafe_cases]
             )
         status = "completed" if not errors else ("failed" if not results else "partial")
         result = ExperimentResult(

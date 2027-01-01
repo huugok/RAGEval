@@ -3,10 +3,9 @@
 Each phase ended with working software, tests and an atomic commit.
 
 **Status: complete (RAG core), extended into the agent-native Ival
-platform.** The automated test suite (167+ offline tests + 1 optional Postgres
-integration test when `RAGEVAL_TEST_DATABASE_URL` is configured), `ruff`, and
-strict `mypy` are clean, a clean `uv sync --all-groups` works, and the Docker
-image serves `/health`, `/ingest`, `/query`, and `/v1/*` end to end.
+platform.** The automated offline test suite (184 tests), `ruff` (lint + format),
+and strict `mypy` are clean, and `uv sync --all-groups` installs cleanly for
+local CLI development and evaluation.
 The platform adds typed adapters, registries, experiments, diagnostics, feedback
 and JSON-first CLI/HTTP interfaces; see `docs/PLATFORM_ARCHITECTURE.md`.
 

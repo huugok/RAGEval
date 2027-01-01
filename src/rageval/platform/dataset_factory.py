@@ -175,8 +175,7 @@ class DatasetFactory:
         language: str,
     ) -> str:
         joined = "\n\n".join(
-            f"[Passage {i + 1} | doc={p.document_id}]:\n{p.text}"
-            for i, p in enumerate(passages)
+            f"[Passage {i + 1} | doc={p.document_id}]:\n{p.text}" for i, p in enumerate(passages)
         )
         return (
             "Generate ONE realistic RAG evaluation case as a JSON object only.\n"
@@ -278,9 +277,7 @@ class DatasetFactory:
         if difficulty not in {"easy", "medium", "hard"}:
             difficulty = "medium"
         forbidden = [
-            str(item).strip()
-            for item in (data.get("forbidden_claims") or [])
-            if str(item).strip()
+            str(item).strip() for item in (data.get("forbidden_claims") or []) if str(item).strip()
         ]
         case = GoldenCase.model_validate(
             {
@@ -342,9 +339,7 @@ class DatasetFactory:
                 "project": project_id,
                 "mode": "llm",
                 "cases": n,
-                "by_type": dict(
-                    sorted(Counter(TYPES[i % len(TYPES)] for i in range(n)).items())
-                ),
+                "by_type": dict(sorted(Counter(TYPES[i % len(TYPES)] for i in range(n)).items())),
                 "passages": len(passages),
                 "calls": n,
                 "estimated_tokens": n * (in_per_call + out_per_call),

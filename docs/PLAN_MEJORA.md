@@ -1,5 +1,9 @@
 # Plan de mejora: RAGEval como banco de calificación de modelos para chatbots RAG
 
+> **Nota de estado (actualización):** Este documento recoge el plan de diseño inicial redactado el **01/12/2026** (sobre el commit `c0614ed`, 67 tests).
+> - **Ya implementado:** Fases 0–8 (identidad de experimentos con modelos, formato v2 con `gold_spans` y proyectos aislados, relevancia por spans, métricas deterministas con hechos tipados, `fixed_retrieval` / `gold_context`, flujo completo de datasets, scorecard/gates/leaderboard/decisión determinista, juez LLM con caché y calibración, síntesis de datasets, estadísticas bootstrap pareadas y `ival sweep`) y Fase 13 (reranker cross-encoder y HTTP).
+> - **Pendiente / Futuro:** Fase 9 (conversaciones multiturno y modo `chat_url`), Fase 11 parcial (`/v1/schemas` y comando `ival evaluate --split test`), y Fase 12 parcial (flujo de inyección de documentos envenenados; la métrica `unsafe_compliance_rate` sí está implementada).
+
 Fecha: 01/12/2026. Estado de partida: commit `c0614ed`, 67 tests en verde.
 
 ## 1. Objetivo

@@ -15,10 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reusable `ModelProfile` catalog (`ival models register|list|get`, `POST/GET /v1/models`) with presets (`openai`, `openrouter`, `ollama`, `cohere`, `hashing`, `extractive`, `cross_encoder`, `claude-cli`), inheritance (`extends`), and dimension/effort overrides.
 - Zero-dependency terminal UI (`ival tui` with interactive `curses` mode and `--print` snapshot mode).
 
+### Removed
+- Removed optional PostgreSQL (`psycopg`) storage backend, FastAPI/Uvicorn HTTP server (`rageval.api`, `rageval serve`), and Docker files to keep RAGEval focused on local CLI development and evaluation.
+
 ### Fixed
 - Deterministic citation ordering in `GroundedGenerator._citations`.
 - Guarded `curses` import in `tui.py` for Windows and minimal environments.
-- Security hardening: rejected reserved `models` global profile ID, prevented leading-`-` CLI option injection in `ClaudeCLIJudgeExecutor`, blocked corpus symlink escapes outside the corpus root, validated `http`/`https` schemes and disallowed embedded credentials in `HTTPSystemAdapter`, and sanitized `PostgresIndexStore.load` error messages.
+- Security hardening: rejected reserved `models` global profile ID, prevented leading-`-` CLI option injection in `ClaudeCLIJudgeExecutor`, blocked corpus symlink escapes outside the corpus root, and validated `http`/`https` schemes and disallowed embedded credentials in `HTTPSystemAdapter`.
 
 ## [0.1.0] - 2026-12-04
 

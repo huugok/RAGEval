@@ -47,10 +47,7 @@ class LexicalIndex:
         self.avg_length = total / len(self.lengths) if self.lengths else 0.0
         n_chunks = len(self.chunks)
         self._idf = {
-            term: 1.0
-            + math.log(
-                (n_chunks - len(posting) + 0.5) / (len(posting) + 0.5) + 1.0
-            )
+            term: 1.0 + math.log((n_chunks - len(posting) + 0.5) / (len(posting) + 0.5) + 1.0)
             for term, posting in self.term_postings.items()
         }
         if self.avg_length:
@@ -96,9 +93,7 @@ class LexicalIndex:
             if not frequency:
                 continue
             idf = self._idf[term]
-            score += (
-                query_count * idf * frequency * k1_plus_1 / (frequency + denominator_base)
-            )
+            score += query_count * idf * frequency * k1_plus_1 / (frequency + denominator_base)
         return score
 
     def search(

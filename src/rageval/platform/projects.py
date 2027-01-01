@@ -80,9 +80,7 @@ class ProjectRegistry:
     def get(self, project_id: str) -> ProjectSpec:
         path = self.project_dir(project_id) / "project.yaml"
         if not path.is_file():
-            raise NotFoundError(
-                f"unknown project '{project_id}'", "call 'ival projects list'"
-            )
+            raise NotFoundError(f"unknown project '{project_id}'", "call 'ival projects list'")
         try:
             return ProjectSpec.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
         except (OSError, ValueError) as exc:
@@ -160,8 +158,10 @@ class ProjectRegistry:
         corpus_manifest = {
             "source": str(source),
             "files": [
-                {"path": str(path.relative_to(source)) if path != source else path.name,
-                 "sha256": file_hash(path)}
+                {
+                    "path": str(path.relative_to(source)) if path != source else path.name,
+                    "sha256": file_hash(path),
+                }
                 for path in files
             ],
             "file_count": len(files),

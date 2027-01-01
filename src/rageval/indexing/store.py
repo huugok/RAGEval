@@ -168,15 +168,9 @@ class JsonIndexStore(BaseIndexStore):
         logger.debug("index snapshot saved", path=str(self.path), chunks=len(self.chunks))
 
 
-def make_store(
-    backend: str, provider: EmbeddingProvider, *, path: str = "", database_url: str = ""
-) -> DocumentSink:
+def make_store(backend: str, provider: EmbeddingProvider, *, path: str = "") -> DocumentSink:
     if backend == "memory":
         return MemoryIndexStore(provider)
-    if backend == "postgres":
-        from rageval.indexing.postgres import PostgresIndexStore
-
-        return PostgresIndexStore.load(provider, database_url)
     if backend == "json":
         if not path:
             raise ValueError("path is required for the json backend")

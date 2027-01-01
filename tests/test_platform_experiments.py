@@ -31,16 +31,15 @@ def seeded_platform(tmp_path: Path) -> Platform:
             },
         )
     )
-    platform.register_dataset(
-        ROOT / "datasets" / "golden" / "queries.jsonl", dataset_id="golden"
-    )
+    platform.register_dataset(ROOT / "datasets" / "golden" / "queries.jsonl", dataset_id="golden")
     return platform
 
 
 def manifest_fields(platform: Platform) -> None:
     manifest = platform.manifest()
     assert manifest["schema_version"] == "1.0"
-    assert any(item.endswith("/v1/experiments") for item in manifest["endpoints"])
+    assert manifest["interfaces"] == ["cli"]
+    assert any("ival experiments run" in item for item in manifest["workflow"])
     assert manifest["exit_codes"]["success"] == 0
 
 

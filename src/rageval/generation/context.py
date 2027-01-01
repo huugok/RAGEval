@@ -51,6 +51,5 @@ class ContextBuilder:
                 "{{EVIDENCE}}", context
             )
         return (
-            f"Question: {query}\n\nEvidence:\n{context}\n\n"
-            "Answer with inline [chunk_id] citations."
+            f"Question: {query}\n\nEvidence:\n{context}\n\nAnswer with inline [chunk_id] citations."
         )

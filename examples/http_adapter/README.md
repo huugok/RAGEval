@@ -1,11 +1,11 @@
 # External HTTP RAG Adapter Example
 
-This example shows how to evaluate an external RAG service with Ival over HTTP.
+This example shows how to evaluate your own external HTTP RAG service from the local `ival` CLI.
 
 ## 1. Start the mock RAG server
 
 ```bash
-uv run uvicorn examples.http_adapter.mock_rag_server:app --host 127.0.0.1 --port 8010
+uv run python examples/http_adapter/mock_rag_server.py
 ```
 
 ## 2. Register the system in Ival

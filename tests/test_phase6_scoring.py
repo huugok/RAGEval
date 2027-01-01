@@ -190,18 +190,30 @@ def test_decision_uses_fractional_effect_and_continues_tied_breakers() -> None:
     )
     cards = [
         build_scorecard(
-            result("slow-cheapest", required_facts_recall=0.9,
-                   cost_per_query_usd=0.01, latency_p95_ms=100),
+            result(
+                "slow-cheapest",
+                required_facts_recall=0.9,
+                cost_per_query_usd=0.01,
+                latency_p95_ms=100,
+            ),
             tie_break_rubric,
         ),
         build_scorecard(
-            result("fast-cheapest", required_facts_recall=0.9,
-                   cost_per_query_usd=0.01, latency_p95_ms=50),
+            result(
+                "fast-cheapest",
+                required_facts_recall=0.9,
+                cost_per_query_usd=0.01,
+                latency_p95_ms=50,
+            ),
             tie_break_rubric,
         ),
         build_scorecard(
-            result("fastest-priciest", required_facts_recall=0.9,
-                   cost_per_query_usd=0.02, latency_p95_ms=10),
+            result(
+                "fastest-priciest",
+                required_facts_recall=0.9,
+                cost_per_query_usd=0.02,
+                latency_p95_ms=10,
+            ),
             tie_break_rubric,
         ),
     ]
@@ -253,8 +265,7 @@ def test_scorecard_and_decision_use_the_project_rubric_by_default(tmp_path: Path
     platform.init_project("rubric-project", corpus)
     rubric_path = tmp_path / "projects" / "rubric-project" / "rubric" / "v1.yaml"
     rubric_path.write_text(
-        "weights:\n  answer_correctness: 1.0\n"
-        "gates:\n  faithfulness:\n    min: 0.99\n",
+        "weights:\n  answer_correctness: 1.0\ngates:\n  faithfulness:\n    min: 0.99\n",
         encoding="utf-8",
     )
     saved = result("rubric-result", faithfulness=0.9)

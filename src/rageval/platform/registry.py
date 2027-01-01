@@ -77,8 +77,7 @@ class SystemRegistry:
 
     def list(self) -> list[SystemSpec]:
         return [
-            SystemSpec.model_validate(item)
-            for item in self._payload().get("systems", {}).values()
+            SystemSpec.model_validate(item) for item in self._payload().get("systems", {}).values()
         ]
 
     def remove(self, system_id: str) -> None:
@@ -215,10 +214,7 @@ class ExperimentStore:
         try:
             atomic_write(
                 staging / "trace.jsonl",
-                "".join(
-                    json.dumps(item, ensure_ascii=False) + "\n"
-                    for item in (trace or [])
-                ),
+                "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in (trace or [])),
             )
             if feedback is not None:
                 files["feedback"] = str(directory / "feedback.json")

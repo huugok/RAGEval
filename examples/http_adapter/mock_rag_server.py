@@ -1,17 +1,16 @@
 """Minimal external HTTP RAG server implementing the Ival HTTP adapter contract.
 
+Uses only Python's standard library (zero FastAPI/Uvicorn dependency).
+
 Run locally with:
-    uv run uvicorn examples.http_adapter.mock_rag_server:app --port 8010
+    uv run python examples/http_adapter/mock_rag_server.py
 """
 
 from __future__ import annotations
 
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-
-from fastapi import FastAPI
-from pydantic import BaseModel, Field
-
-app = FastAPI(title="Mock External RAG", version="0.1.0")
 
 DOCUMENTS: list[dict[str, str]] = [
     {
@@ -29,34 +28,10 @@ DOCUMENTS: list[dict[str, str]] = [
 ]
 
 
-class RetrieveRequest(BaseModel):
-    query: str
-    top_k: int = Field(default=5, ge=1, le=100)
-    filters: dict[str, str] = Field(default_factory=dict)
-    models: dict[str, Any] = Field(default_factory=dict)
-
-
-class EvidenceItem(BaseModel):
-    chunk_id: str
-    text: str
-    document_id: str = ""
-    score: float = 0.0
-
-
-class GenerateRequest(BaseModel):
-    query: str
-    evidence: list[EvidenceItem]
-    models: dict[str, Any] = Field(default_factory=dict)
-
-
-@app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
-
-
-@app.post("/retrieve")
-def retrieve(request: RetrieveRequest) -> dict[str, Any]:
-    terms = {word.casefold().strip("¿?.,!") for word in request.query.split() if word}
+def handle_retrieve(payload: dict[str, Any]) -> dict[str, Any]:
+    query = str(payload.get("query", ""))
+    top_k = max(1, min(100, int(payload.get("top_k", 5))))
+    terms = {word.casefold().strip("¿?.,!") for word in query.split() if word}
     scored: list[tuple[float, dict[str, str]]] = []
     for doc in DOCUMENTS:
         doc_terms = {word.casefold().strip(".,") for word in doc["text"].split()}
@@ -74,14 +49,14 @@ def retrieve(request: RetrieveRequest) -> dict[str, Any]:
                 "source_uri": doc["source_uri"],
                 "metadata": {"source": "mock"},
             }
-            for score, doc in scored[: request.top_k]
+            for score, doc in scored[:top_k]
         ]
     }
 
 
-@app.post("/generate")
-def generate(request: GenerateRequest) -> dict[str, Any]:
-    if not request.evidence:
+def handle_generate(payload: dict[str, Any]) -> dict[str, Any]:
+    evidence = list(payload.get("evidence") or [])
+    if not evidence:
         return {
             "text": "No hay evidencia disponible para responder.",
             "citations": [],
@@ -90,12 +65,54 @@ def generate(request: GenerateRequest) -> dict[str, Any]:
             "provider": "mock-http",
             "usage": {"prompt_tokens": 10, "completion_tokens": 8, "cost_usd": 0.0},
         }
-    top = request.evidence[0]
+    top = evidence[0]
+    chunk_id = str(top["chunk_id"])
+    score = float(top.get("score", 0.5))
     return {
-        "text": f"{top.text} [{top.chunk_id}]",
-        "citations": [top.chunk_id],
-        "confidence": max(0.5, min(1.0, top.score)),
+        "text": f"{top['text']} [{chunk_id}]",
+        "citations": [chunk_id],
+        "confidence": max(0.5, min(1.0, score)),
         "abstained": False,
         "provider": "mock-http",
         "usage": {"prompt_tokens": 32, "completion_tokens": 18, "cost_usd": 0.0},
     }
+
+
+class MockRAGHandler(BaseHTTPRequestHandler):
+    def _send_json(self, status: int, body: dict[str, Any]) -> None:
+        encoded = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(encoded)))
+        self.end_headers()
+        self.wfile.write(encoded)
+
+    def do_GET(self) -> None:
+        if self.path == "/health":
+            self._send_json(200, {"status": "ok"})
+            return
+        self._send_json(404, {"error": "not found"})
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length", "0"))
+        payload = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+        if self.path == "/retrieve":
+            self._send_json(200, handle_retrieve(payload))
+            return
+        if self.path == "/generate":
+            self._send_json(200, handle_generate(payload))
+            return
+        self._send_json(404, {"error": "not found"})
+
+    def log_message(self, format: str, *args: Any) -> None:
+        return
+
+
+def make_server(host: str = "127.0.0.1", port: int = 8010) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer((host, port), MockRAGHandler)
+
+
+if __name__ == "__main__":
+    server = make_server()
+    print("Mock external RAG listening on http://127.0.0.1:8010")
+    server.serve_forever()

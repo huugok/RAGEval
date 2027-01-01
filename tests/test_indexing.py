@@ -66,9 +66,7 @@ def test_vector_index_cosine_search_and_filters() -> None:
     provider = HashingEmbeddingProvider(dimension=128)
     chunks = [make_chunk("daños por agua", "d1"), make_chunk("arrendamiento comercial", "d2")]
     vectors = provider.embed([chunk.text for chunk in chunks])
-    embeddings = {
-        chunk.id: vector for chunk, vector in zip(chunks, vectors, strict=True)
-    }
+    embeddings = {chunk.id: vector for chunk, vector in zip(chunks, vectors, strict=True)}
     documents = {"d1": Document.from_source("file:///d1.txt", "x")}
     index = VectorIndex(128)
     index.rebuild(embeddings, {chunk.id: chunk for chunk in chunks}, documents)
@@ -127,9 +125,7 @@ def test_json_snapshot_roundtrip_and_manifest_validation(tmp_path: Path) -> None
         JsonIndexStore.load(HashingEmbeddingProvider(dimension=64), path)
     with pytest.raises(ValueError, match="different embedding"):
         check_manifest(
-            IndexManifest(
-                embedding_provider="hashing", embedding_model="other", embedding_dim=128
-            ),
+            IndexManifest(embedding_provider="hashing", embedding_model="other", embedding_dim=128),
             provider,
         )
     assert JsonIndexStore.load(provider, tmp_path / "missing.json").documents == {}

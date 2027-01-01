@@ -51,8 +51,7 @@ def test_openai_embedding_dimensions_forwarded_and_validated(
             200,
             json={
                 "data": [
-                    {"index": i, "embedding": [0.5] * dim}
-                    for i, _ in enumerate(body["input"])
+                    {"index": i, "embedding": [0.5] * dim} for i, _ in enumerate(body["input"])
                 ]
             },
         )
@@ -72,9 +71,7 @@ def test_openai_embedding_dimensions_forwarded_and_validated(
     assert len(vectors[0]) == 256
 
     def bad_handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200, json={"data": [{"index": 0, "embedding": [0.1, 0.2, 0.3]}]}
-        )
+        return httpx.Response(200, json={"data": [{"index": 0, "embedding": [0.1, 0.2, 0.3]}]})
 
     monkeypatch.setattr(
         httpx,
@@ -214,8 +211,7 @@ def test_llm_dataset_synthesis_and_full_review_edit(tmp_path: Path) -> None:
     corpus = tmp_path / "corpus"
     corpus.mkdir()
     doc_text = (
-        "# Reembolso\n\n"
-        "Los gastos de viaje se reembolsan hasta 250 EUR diarios previa factura.\n"
+        "# Reembolso\n\nLos gastos de viaje se reembolsan hasta 250 EUR diarios previa factura.\n"
     )
     (corpus / "travel.md").write_text(doc_text, encoding="utf-8")
 

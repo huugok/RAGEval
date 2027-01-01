@@ -63,9 +63,7 @@ def test_hit_and_manifest_validation() -> None:
     assert hit.scores_by_strategy == {}
     with pytest.raises(ValidationError):
         SearchHit(chunk=chunk, score=0.5, rank=-1)
-    manifest = IndexManifest(
-        embedding_provider="hashing", embedding_model="v1", embedding_dim=384
-    )
+    manifest = IndexManifest(embedding_provider="hashing", embedding_model="v1", embedding_dim=384)
     assert manifest.schema_version == 1
 
 
@@ -81,7 +79,7 @@ def test_settings_defaults_and_relationships(monkeypatch: pytest.MonkeyPatch) ->
     with pytest.raises(ValidationError):
         Settings(chunk_size=100, chunk_overlap=100)
     with pytest.raises(ValidationError):
-        Settings(storage_backend="postgres")
+        Settings(storage_backend="postgres")  # type: ignore[arg-type]
 
 
 def test_settings_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:

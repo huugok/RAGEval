@@ -261,9 +261,7 @@ def _estimate_candidate_cost(config: ExperimentConfig, case_count: int) -> float
     llm = config.models.llm
     est_in = 500
     est_out = config.models.llm.max_tokens or 200
-    per_call = (
-        est_in / 1000 * llm.input_price_per_1k + est_out / 1000 * llm.output_price_per_1k
-    )
+    per_call = est_in / 1000 * llm.input_price_per_1k + est_out / 1000 * llm.output_price_per_1k
     return round(per_call * case_count * config.repetitions, 6)
 
 
@@ -301,9 +299,7 @@ def run_sweep(
             top_k=cand.top_k if cand.top_k is not None else matrix.top_k,
             gold_span_overlap=matrix.gold_span_overlap,
             comparison_mode=(
-                cand.comparison_mode
-                if cand.comparison_mode is not None
-                else matrix.comparison_mode
+                cand.comparison_mode if cand.comparison_mode is not None else matrix.comparison_mode
             ),
             retrieval_system_id=(
                 cand.retrieval_system_id
@@ -311,9 +307,7 @@ def run_sweep(
                 else matrix.retrieval_system_id
             ),
             retrieval_mode=(
-                cand.retrieval_mode
-                if cand.retrieval_mode is not None
-                else matrix.retrieval_mode
+                cand.retrieval_mode if cand.retrieval_mode is not None else matrix.retrieval_mode
             ),
             reranker=cand.reranker if cand.reranker is not None else matrix.reranker,
             alpha=cand.alpha if cand.alpha is not None else matrix.alpha,

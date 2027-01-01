@@ -67,9 +67,7 @@ def configure_logging(
     _configured = True
 
 
-def _redact(
-    _: Any, __: str, event_dict: MutableMapping[str, Any]
-) -> MutableMapping[str, Any]:
+def _redact(_: Any, __: str, event_dict: MutableMapping[str, Any]) -> MutableMapping[str, Any]:
     for key in list(event_dict):
         if any(word in key.casefold() for word in _SENSITIVE):
             event_dict[key] = "***"

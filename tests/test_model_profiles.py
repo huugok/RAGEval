@@ -6,14 +6,12 @@ from typing import Any
 
 import pytest
 import yaml
-from fastapi.testclient import TestClient
 
-from rageval.api.app import create_app
 from rageval.evaluation.datasets import GoldenCase, GoldenDataset
 from rageval.ival_cli import main as ival_main
 from rageval.platform.errors import ValidationError
 from rageval.platform.model_profiles import ModelRegistry
-from rageval.platform.models import ModelSpec, SystemSpec
+from rageval.platform.models import ModelSpec
 from rageval.platform.service import IvalPlatform
 
 
@@ -128,15 +126,11 @@ def test_cli_models_register_list_get_and_project_override(
     assert code == 0
     assert global_got["spec"]["parameters"]["dimensions"] == 64
 
-    code, proj_got = _run_cli(
-        capsys, ["models", "get", "hash-base", "--project", "acme"]
-    )
+    code, proj_got = _run_cli(capsys, ["models", "get", "hash-base", "--project", "acme"])
     assert code == 0
     assert proj_got["spec"]["parameters"]["dimensions"] == 128
 
-    code, listed = _run_cli(
-        capsys, ["models", "list", "--role", "embedding", "--project", "acme"]
-    )
+    code, listed = _run_cli(capsys, ["models", "list", "--role", "embedding", "--project", "acme"])
     assert code == 0
     assert len(listed) == 1
     assert listed[0]["id"] == "hash-base"
@@ -192,9 +186,7 @@ def test_catalog_yaml_json_presets_and_extends(
         encoding="utf-8",
     )
 
-    code, registered = _run_cli(
-        capsys, ["models", "register", "--from-file", str(catalog_yaml)]
-    )
+    code, registered = _run_cli(capsys, ["models", "register", "--from-file", str(catalog_yaml)])
     assert code == 0
     assert [item["id"] for item in registered] == [
         "text-emb-3-large-1536",
@@ -236,9 +228,7 @@ def test_catalog_yaml_json_presets_and_extends(
         ),
         encoding="utf-8",
     )
-    code, extra = _run_cli(
-        capsys, ["models", "register", "--from-file", str(catalog_json)]
-    )
+    code, extra = _run_cli(capsys, ["models", "register", "--from-file", str(catalog_json)])
     assert code == 0
     assert len(extra) == 2
     assert extra[0]["spec"]["provider"] == "claude-cli"
@@ -508,9 +498,7 @@ def test_synthesize_and_sweep_resolve_aliases_and_overrides(
         ),
         encoding="utf-8",
     )
-    code, sweep_out = _run_cli(
-        capsys, ["sweep", "--matrix", str(matrix_path)]
-    )
+    code, sweep_out = _run_cli(capsys, ["sweep", "--matrix", str(matrix_path)])
     assert code == 0
     assert sweep_out["executed_count"] == 2
     ids = [row["experiment_id"] for row in sweep_out["candidates"]]
@@ -683,9 +671,7 @@ def test_early_validation_credentials_dimensions_and_effort(
         ),
         encoding="utf-8",
     )
-    code, err_sweep = _run_cli(
-        capsys, ["sweep", "--matrix", str(matrix_path), "--dry-run"]
-    )
+    code, err_sweep = _run_cli(capsys, ["sweep", "--matrix", str(matrix_path), "--dry-run"])
     assert code == 2
     assert "MISSING_KEY_ENV" in err_sweep["message"]
 
@@ -724,65 +710,9 @@ def test_early_validation_credentials_dimensions_and_effort(
     assert code == 0
     assert ok_exp["dry_run"] is True
 
-    code, ok_sweep = _run_cli(
-        capsys, ["sweep", "--matrix", str(matrix_path), "--dry-run"]
-    )
+    code, ok_sweep = _run_cli(capsys, ["sweep", "--matrix", str(matrix_path), "--dry-run"])
     assert code == 0
     assert ok_sweep["dry_run"] is True
-
-
-def test_http_api_models_endpoints_and_experiment_aliases(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("RAGEVAL_HOME", str(tmp_path / "ival"))
-    corpus, ds_path = _setup_workspace(tmp_path)
-    platform = IvalPlatform(tmp_path / "ival")
-    platform.register_system(
-        SystemSpec(
-            id="local-ref",
-            name="Local Ref",
-            kind="local",
-            config={"source_dir": str(corpus), "storage_backend": "memory"},
-        )
-    )
-    platform.register_dataset(ds_path, dataset_id="ds", corpus=corpus)
-
-    client = TestClient(create_app())
-
-    resp = client.post(
-        "/v1/models",
-        json={
-            "id": "emb-32",
-            "role": "embedding",
-            "spec": {
-                "preset": "local-hashing",
-                "model": "local-hashing-v1",
-                "dimensions": 32,
-            },
-        },
-    )
-    assert resp.status_code == 201
-    assert resp.json()["spec"]["parameters"]["dimensions"] == 32
-
-    list_resp = client.get("/v1/models", params={"role": "embedding"})
-    assert list_resp.status_code == 200
-    assert [item["id"] for item in list_resp.json()] == ["emb-32"]
-
-    get_resp = client.get("/v1/models/emb-32")
-    assert get_resp.status_code == 200
-    assert get_resp.json()["id"] == "emb-32"
-
-    exp_resp = client.post(
-        "/v1/experiments",
-        json={
-            "system_id": "local-ref",
-            "dataset_id": "ds",
-            "models": {"embedding": "emb-32"},
-        },
-    )
-    assert exp_resp.status_code == 201
-    assert exp_resp.json()["status"] == "completed"
 
 
 def test_registry_role_mismatch_raises_validation_error(tmp_path: Path) -> None:

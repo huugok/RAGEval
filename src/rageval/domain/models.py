@@ -181,9 +181,10 @@ class Answer(BaseModel):
     citation_issues: list[str] = Field(default_factory=list)
     confidence: float = 0.0
     abstained: bool = False
-    abstention_reason: Literal[
-        "insufficient_evidence", "ambiguous_evidence", "conflicting_evidence", "no_results"
-    ] | None = None
+    abstention_reason: (
+        Literal["insufficient_evidence", "ambiguous_evidence", "conflicting_evidence", "no_results"]
+        | None
+    ) = None
     evidence: list[Evidence] = Field(default_factory=list)
     latency_ms: float = 0.0
     cost_usd: float = 0.0

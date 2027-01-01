@@ -73,9 +73,7 @@ class EvidenceCache:
                     msvcrt_unlock: Any = __import__("msvcrt")
 
                     handle.seek(0)
-                    msvcrt_unlock.locking(
-                        handle.fileno(), msvcrt_unlock.LK_UNLCK, 1
-                    )
+                    msvcrt_unlock.locking(handle.fileno(), msvcrt_unlock.LK_UNLCK, 1)
 
     def path(self, key: str) -> Path:
         return self.directory / f"{key}.json"

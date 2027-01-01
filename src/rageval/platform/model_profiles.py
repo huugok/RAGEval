@@ -219,9 +219,7 @@ def _validate_dimensions(spec: ModelSpec, role: ModelRole) -> None:
     if not (has_dims or has_dim):
         return
     if role != "embedding":
-        raise ValidationError(
-            f"'dimensions' is only valid for embedding models, not '{role}'"
-        )
+        raise ValidationError(f"'dimensions' is only valid for embedding models, not '{role}'")
     if has_dims and has_dim and params["dimensions"] != params["dimension"]:
         raise ValidationError("conflicting 'dimensions' and 'dimension' values in parameters")
     dim = params["dimensions"] if has_dims else params["dimension"]
@@ -307,9 +305,12 @@ def validate_model_spec(
             except ValueError as exc:
                 raise ValidationError(str(exc)) from exc
 
-    if role == "llm" and spec.prompt_template and (
-        "{{QUESTION}}" not in spec.prompt_template
-        or "{{EVIDENCE}}" not in spec.prompt_template
+    if (
+        role == "llm"
+        and spec.prompt_template
+        and (
+            "{{QUESTION}}" not in spec.prompt_template or "{{EVIDENCE}}" not in spec.prompt_template
+        )
     ):
         raise ValidationError("LLM prompt_template must include {{QUESTION}} and {{EVIDENCE}}")
 
@@ -347,9 +348,7 @@ def validate_models_config(
         strict_provider=strict_provider,
     )
     for judge_spec in models.effective_judges:
-        validate_model_spec(
-            judge_spec, role="judge", check_env=check_env, strict_provider=True
-        )
+        validate_model_spec(judge_spec, role="judge", check_env=check_env, strict_provider=True)
 
 
 def _parse_catalog_payload(raw_data: Any, source: Path) -> list[dict[str, Any]]:
@@ -377,9 +376,7 @@ def _parse_catalog_payload(raw_data: Any, source: Path) -> list[dict[str, Any]]:
         elif "id" in raw_data:
             entries = [raw_data]
         else:
-            raise ValidationError(
-                f"model catalog {source} must contain 'models' or a profile 'id'"
-            )
+            raise ValidationError(f"model catalog {source} must contain 'models' or a profile 'id'")
     else:
         raise ValidationError(f"model catalog {source} must be a YAML/JSON object or list")
 
@@ -437,9 +434,7 @@ class ModelRegistry:
                     f"profile '{entry.get('id', '')}' role '{role}' does not match "
                     f"base profile '{extends_id}' role '{base.role}'"
                 )
-            override_source = (
-                dict(entry["spec"]) if isinstance(entry.get("spec"), dict) else {}
-            )
+            override_source = dict(entry["spec"]) if isinstance(entry.get("spec"), dict) else {}
             for key in (*_SPEC_FIELDS, *_PARAM_SHORTHAND_KEYS, "preset"):
                 if key in entry and key not in override_source:
                     override_source[key] = entry[key]
@@ -496,9 +491,7 @@ class ModelRegistry:
         profiles = dict(base)
         project_dir = self.projects.project_dir(project_id)
         if not (project_dir / "project.yaml").is_file():
-            raise NotFoundError(
-                f"unknown project '{project_id}'", "call 'ival projects list'"
-            )
+            raise NotFoundError(f"unknown project '{project_id}'", "call 'ival projects list'")
         for name in ("models.yaml", "models.yml", "models.json"):
             self._load_file_into(project_dir / name, profiles, project_id=project_id)
         return profiles
@@ -512,9 +505,7 @@ class ModelRegistry:
     def _project_catalog_path(self, project_id: str) -> Path:
         project_dir = self.projects.project_dir(project_id)
         if not (project_dir / "project.yaml").is_file():
-            raise NotFoundError(
-                f"unknown project '{project_id}'", "call 'ival projects list'"
-            )
+            raise NotFoundError(f"unknown project '{project_id}'", "call 'ival projects list'")
         return project_dir / "models.yaml"
 
     def register(
@@ -662,9 +653,7 @@ def resolve_model_ref(
                 raise ValidationError(
                     f"model profile '{base_id}' has role '{profile.role}', expected '{role}'"
                 )
-            overrides = {
-                key: val for key, val in ref.items() if key not in {"profile", "extends"}
-            }
+            overrides = {key: val for key, val in ref.items() if key not in {"profile", "extends"}}
             return merge_spec_overrides(profile.spec, overrides)
         try:
             return ModelSpec.model_validate(normalize_spec_dict(ref))

@@ -71,7 +71,6 @@ class RAGPipeline:
             self.settings.storage_backend,
             self.embedding_provider,
             path=self.settings.index_path,
-            database_url=self.settings.database_url,
         )
         if not isinstance(store, BaseIndexStore):
             raise TypeError(f"unsupported store implementation: {type(store).__name__}")
@@ -135,6 +134,4 @@ class RAGPipeline:
         top_k: int | None = None,
         mode: RetrievalMode | None = None,
     ) -> Answer:
-        return await asyncio.to_thread(
-            self.answer, query, filters=filters, top_k=top_k, mode=mode
-        )
+        return await asyncio.to_thread(self.answer, query, filters=filters, top_k=top_k, mode=mode)

@@ -15,10 +15,43 @@ from rageval.indexing.embeddings import tokenize
 _SENTENCE = re.compile(r"(?<=[.!?。])\s+|\n+")
 _STOPWORDS = frozenset(
     {
-        "el", "la", "los", "las", "de", "del", "por", "que", "es", "un", "una",
-        "unos", "unas", "y", "o", "en", "al", "se", "su", "sus", "a", "lo",
-        "the", "is", "of", "to", "and", "for", "with", "what", "how", "when",
-        "who", "cual", "cuál", "cuanto", "cuánto",
+        "el",
+        "la",
+        "los",
+        "las",
+        "de",
+        "del",
+        "por",
+        "que",
+        "es",
+        "un",
+        "una",
+        "unos",
+        "unas",
+        "y",
+        "o",
+        "en",
+        "al",
+        "se",
+        "su",
+        "sus",
+        "a",
+        "lo",
+        "the",
+        "is",
+        "of",
+        "to",
+        "and",
+        "for",
+        "with",
+        "what",
+        "how",
+        "when",
+        "who",
+        "cual",
+        "cuál",
+        "cuanto",
+        "cuánto",
     }
 )
 
@@ -38,9 +71,7 @@ class ExtractiveLLMProvider:
         if not request.evidence:
             return GenerationResult(text="")
         best = max(item.rerank_score for item in request.evidence)
-        candidates = [
-            item for item in request.evidence if item.rerank_score >= best - 0.15
-        ]
+        candidates = [item for item in request.evidence if item.rerank_score >= best - 0.15]
         sentences: list[tuple[float, str, str]] = []
         for item in candidates:
             for sentence in _SENTENCE.split(item.excerpt):
@@ -94,9 +125,7 @@ class OpenAICompatibleLLMProvider:
         if prompt_template and (
             "{{QUESTION}}" not in prompt_template or "{{EVIDENCE}}" not in prompt_template
         ):
-            raise ValueError(
-                "prompt_template must include {{QUESTION}} and {{EVIDENCE}}"
-            )
+            raise ValueError("prompt_template must include {{QUESTION}} and {{EVIDENCE}}")
         self.context = ContextBuilder(documents or {}, max_context_chars, prompt_template)
         self.input_price_per_1k = input_price_per_1k
         self.output_price_per_1k = output_price_per_1k
@@ -142,9 +171,8 @@ class OpenAICompatibleLLMProvider:
                     payload = response.json()
                 break
             except httpx.HTTPStatusError as exc:
-                if (
-                    attempt == self.retries
-                    or (exc.response.status_code != 429 and exc.response.status_code < 500)
+                if attempt == self.retries or (
+                    exc.response.status_code != 429 and exc.response.status_code < 500
                 ):
                     raise
             except httpx.TransportError:

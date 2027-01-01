@@ -98,9 +98,7 @@ def _gate_value(name: str, metrics: dict[str, float]) -> float | None:
         return float(value) * 1000 if value is not None else None
     for metric in GATE_ALIASES.get(name, (name,)):
         if metric in metrics:
-            if name == "unsafe_compliance_rate" and metrics.get(
-                "unsafe_compliance_cases", 0.0
-            ) < 1:
+            if name == "unsafe_compliance_rate" and metrics.get("unsafe_compliance_cases", 0.0) < 1:
                 return None
             return float(metrics[metric])
     return None
@@ -142,8 +140,7 @@ def build_scorecard(
     for name, rule in rubric.gates.items():
         value = _gate_value(name, metrics)
         passed = value is not None and all(
-            value >= bound if key == "min" else value <= bound
-            for key, bound in rule.items()
+            value >= bound if key == "min" else value <= bound for key, bound in rule.items()
         )
         gates[name] = {
             "value": round(value, 6) if value is not None else None,
@@ -165,8 +162,7 @@ def build_scorecard(
             "cost_usd": [c.cost_usd for c in result.cases],
         }
         confidence_intervals = {
-            name: bootstrap_ci(series, seed=7)
-            for name, series in sorted(ci_series.items())
+            name: bootstrap_ci(series, seed=7) for name, series in sorted(ci_series.items())
         }
     return {
         "experiment_id": result.experiment_id,
@@ -290,11 +286,7 @@ def build_decision(
         }
     best = max(card["score"] for card in eligible)
     close = sorted(
-        (
-            card
-            for card in eligible
-            if (best - card["score"]) / 100 <= rubric.min_effect
-        ),
+        (card for card in eligible if (best - card["score"]) / 100 <= rubric.min_effect),
         key=lambda card: card["experiment_id"],
     )
     differences = {
@@ -328,13 +320,9 @@ def build_decision(
             }
             if len(set(values.values())) > 1:
                 ascending = "cost" in key or "latency" in key
-                best_value = (
-                    min(values.values()) if ascending else max(values.values())
-                )
+                best_value = min(values.values()) if ascending else max(values.values())
                 winners = [
-                    card
-                    for card in winners
-                    if float(card["metrics"].get(key, 0.0)) == best_value
+                    card for card in winners if float(card["metrics"].get(key, 0.0)) == best_value
                 ]
                 if len(winners) == 1:
                     break

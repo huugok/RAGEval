@@ -472,9 +472,7 @@ def evaluate_experiment(
                 for item in row.evidence
             ]
             try:
-                verdict = service.judge(
-                    case, row.answer_text, passages, repetition=row.repetition
-                )
+                verdict = service.judge(case, row.answer_text, passages, repetition=row.repetition)
             except Exception as exc:
                 all_errors.append(
                     {
@@ -494,11 +492,10 @@ def evaluate_experiment(
         retry_count += service.retry_count
         panel_runs.append((spec, judge_verdicts))
 
-    overall_judge_hash = (
-        result.config.models.judge_hash
-        or (judge_summaries[0]["judge_hash"] if len(specs) == 1 else digest(
-            "|".join(item["judge_hash"] for item in judge_summaries)
-        ))
+    overall_judge_hash = result.config.models.judge_hash or (
+        judge_summaries[0]["judge_hash"]
+        if len(specs) == 1
+        else digest("|".join(item["judge_hash"] for item in judge_summaries))
     )
     if len(panel_runs) > 1:
         verdicts, inter_agreement = _aggregate_panel_verdicts(overall_judge_hash, panel_runs)

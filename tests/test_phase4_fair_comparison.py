@@ -61,9 +61,7 @@ def test_prompt_template_is_versioned_in_the_experiment_id() -> None:
         max_tokens=100,
         retries=2,
     )
-    second = first.model_copy(
-        update={"prompt_template": "v2\n{{QUESTION}}\n{{EVIDENCE}}"}
-    )
+    second = first.model_copy(update={"prompt_template": "v2\n{{QUESTION}}\n{{EVIDENCE}}"})
     assert first.fingerprint != second.fingerprint
     config_a = ExperimentConfig(system_id="s", dataset_id="d", models=ModelsConfig(llm=first))
     config_b = ExperimentConfig(system_id="s", dataset_id="d", models=ModelsConfig(llm=second))
@@ -139,17 +137,13 @@ def test_fixed_retrieval_reuses_identical_evidence(tmp_path: Path) -> None:
     first, _ = platform.run_experiment(
         ExperimentConfig(
             **common,
-            models=ModelsConfig(
-                llm=ModelSpec(provider="extractive", model="extractive-a")
-            ),
+            models=ModelsConfig(llm=ModelSpec(provider="extractive", model="extractive-a")),
         )
     )
     second, _ = platform.run_experiment(
         ExperimentConfig(
             **{**common, "system_id": "candidate-b"},
-            models=ModelsConfig(
-                llm=ModelSpec(provider="extractive", model="extractive-b")
-            ),
+            models=ModelsConfig(llm=ModelSpec(provider="extractive", model="extractive-b")),
         )
     )
     first_trace = [event for event in trace_of(first) if event["event"] == "retrieve"]

@@ -216,13 +216,36 @@ def test_full_experiment_scorecard_and_compare_quality_baseline(tmp_path: Path) 
     platform.register_dataset(ds_path, dataset_id="ds", corpus=corpus)
 
     res_h, _ = platform.run_experiment(
-        ExperimentConfig(system_id="local-ref", dataset_id="ds", top_k=5, retrieval_mode="hybrid")
+        ExperimentConfig(
+            system_id="local-ref",
+            dataset_id="ds",
+            top_k=5,
+            retrieval_mode="hybrid",
+            git_sha="perf-baseline-v1",
+        )
     )
     res_l, _ = platform.run_experiment(
-        ExperimentConfig(system_id="local-ref", dataset_id="ds", top_k=5, retrieval_mode="lexical")
+        ExperimentConfig(
+            system_id="local-ref",
+            dataset_id="ds",
+            top_k=5,
+            retrieval_mode="lexical",
+            git_sha="perf-baseline-v1",
+        )
+    )
+    res_h_repeat, _ = platform.run_experiment(
+        ExperimentConfig(
+            system_id="local-ref",
+            dataset_id="ds",
+            top_k=5,
+            retrieval_mode="hybrid",
+            git_sha="perf-baseline-v1",
+        )
     )
 
-    assert res_h.experiment_id == "82b772347e22aab7"
+    assert len(res_h.experiment_id) == 16
+    assert res_h.experiment_id == res_h_repeat.experiment_id
+    assert res_h.experiment_id != res_l.experiment_id
     assert res_h.metrics["recall_at_k"] == 1.0
     assert res_h.metrics["pre_rerank_recall_at_k"] == 1.0
     assert res_h.metrics["answerable_recall_at_k"] == 1.0
@@ -258,6 +281,14 @@ def test_full_experiment_scorecard_and_compare_quality_baseline(tmp_path: Path) 
     ci2 = bootstrap_ci([1.0, 0.8, 0.9, 1.0, 0.7], seed=7)
     assert ci1 == ci2
     assert ci1["low"] <= ci1["mean"] <= ci1["high"]
-    pb = paired_bootstrap_test([0.1, 0.2, 0.1, 0.2, 0.1], [0.8, 0.9, 0.8, 0.9, 0.8], seed=7)
-    assert pb["delta"] == pytest.approx(0.7, abs=1e-6)
-    assert pb["significant"] is True
+    pb_small = paired_bootstrap_test([0.1, 0.2, 0.1, 0.2, 0.1], [0.8, 0.9, 0.8, 0.9, 0.8], seed=7)
+    assert pb_small["delta"] == pytest.approx(0.7, abs=1e-6)
+    assert pb_small["p_value"] == pytest.approx(0.0625, abs=1e-6)
+    assert pb_small["significant"] is False
+
+    pb_six = paired_bootstrap_test(
+        [0.1, 0.2, 0.1, 0.2, 0.1, 0.2], [0.8, 0.9, 0.8, 0.9, 0.8, 0.9], seed=7
+    )
+    assert pb_six["delta"] == pytest.approx(0.7, abs=1e-6)
+    assert pb_six["p_value"] == pytest.approx(0.03125, abs=1e-6)
+    assert pb_six["significant"] is True

@@ -8,7 +8,6 @@ from rageval.indexing.embeddings import (
 )
 from rageval.indexing.indexer import Indexer, IndexingStats
 from rageval.indexing.lexical import LexicalIndex
-from rageval.indexing.postgres import PostgresIndexStore
 from rageval.indexing.store import (
     BaseIndexStore,
     IndexSnapshot,
@@ -30,7 +29,6 @@ __all__ = [
     "LexicalIndex",
     "MemoryIndexStore",
     "OpenAICompatibleEmbeddingProvider",
-    "PostgresIndexStore",
     "VectorIndex",
     "check_manifest",
     "make_embedding_provider",

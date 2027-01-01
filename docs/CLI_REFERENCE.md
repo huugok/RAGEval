@@ -69,4 +69,3 @@ RAGEval ships two CLI entrypoints:
 - `rageval query <question> [--json] [--mode {lexical,semantic,hybrid}] [--top-k <int>]` — Run a single query and return grounded answer + citations.
 - `rageval evaluate [--dataset <path>] [--corpus <dir>] [--top-k <int>] [--output <path>]` — Run legacy evaluation against a dataset.
 - `rageval benchmark [--dataset <path>] [--corpus <dir>] [--top-k <int>] [--output <path>]` — Compare retrieval/reranker presets.
-- `rageval serve [--host 127.0.0.1] [--port 8000]` — Start the FastAPI HTTP server.

@@ -57,23 +57,21 @@ class LocalSystemAdapter:
         self.index_name = f"ival-{self.spec.id}"
 
     def _reranker_provider(self, models: ModelsConfig) -> str:
-        configured = (
-            self._experiment.reranker if self._experiment is not None else "lexical"
-        )
+        configured = self._experiment.reranker if self._experiment is not None else "lexical"
         spec_provider = models.reranker.provider
         if spec_provider != "lexical":
             if configured not in {"lexical", spec_provider}:
-                raise ValueError(
-                    "experiment.reranker and models.reranker.provider disagree"
-                )
+                raise ValueError("experiment.reranker and models.reranker.provider disagree")
             return spec_provider
         return configured
 
     def _settings(self) -> Settings:
         config = self.config
-        models = self._experiment.models if self._experiment else ExperimentConfig(
-            system_id=self.spec.id, dataset_id="none"
-        ).models
+        models = (
+            self._experiment.models
+            if self._experiment
+            else ExperimentConfig(system_id=self.spec.id, dataset_id="none").models
+        )
         embedding_provider = models.embedding.provider
         if embedding_provider not in {"hashing", "sentence-transformers", "openai-compatible"}:
             raise ValueError(f"unsupported local embedding provider: {embedding_provider}")
@@ -92,27 +90,18 @@ class LocalSystemAdapter:
         )
         raw_temp = models.llm.parameters.get("temperature", 0.0)
         llm_temperature = float(raw_temp) if raw_temp is not None else None
-        embed_fingerprint = digest(
-            f"{models.embedding.fingerprint}|{dimension}"
-        )[:10]
+        embed_fingerprint = digest(f"{models.embedding.fingerprint}|{dimension}")[:10]
         embedding_api_key = (
-            os.environ.get(models.embedding.api_key_env, "")
-            if models.embedding.api_key_env
-            else ""
+            os.environ.get(models.embedding.api_key_env, "") if models.embedding.api_key_env else ""
         )
-        llm_api_key = (
-            os.environ.get(models.llm.api_key_env, "") if models.llm.api_key_env else ""
-        )
+        llm_api_key = os.environ.get(models.llm.api_key_env, "") if models.llm.api_key_env else ""
         if models.embedding.api_key_env and not embedding_api_key:
             raise ValueError(f"environment variable {models.embedding.api_key_env} is not set")
         if models.llm.api_key_env and not llm_api_key:
             raise ValueError(f"environment variable {models.llm.api_key_env} is not set")
         reranker_provider = self._reranker_provider(models)
         reranker_model = models.reranker.model
-        if (
-            reranker_provider != models.reranker.provider
-            and reranker_model == "lexical-v1"
-        ):
+        if reranker_provider != models.reranker.provider and reranker_model == "lexical-v1":
             reranker_model = ""
         reranker_api_key = (
             os.environ.get(models.reranker.api_key_env, "")
@@ -139,9 +128,7 @@ class LocalSystemAdapter:
             llm_max_tokens=models.llm.max_tokens,
             llm_retries=models.llm.retries,
             llm_parameters={
-                key: value
-                for key, value in models.llm.parameters.items()
-                if key != "temperature"
+                key: value for key, value in models.llm.parameters.items() if key != "temperature"
             },
             llm_prompt_template=models.llm.prompt_template,
             llm_input_price_per_1k=models.llm.input_price_per_1k,
@@ -208,8 +195,7 @@ class LocalSystemAdapter:
     def pipeline(self) -> RAGPipeline:
         if self._pipeline is None:
             self.configure(
-                self._experiment
-                or ExperimentConfig(system_id=self.spec.id, dataset_id="none")
+                self._experiment or ExperimentConfig(system_id=self.spec.id, dataset_id="none")
             )
         assert self._pipeline is not None
         return self._pipeline

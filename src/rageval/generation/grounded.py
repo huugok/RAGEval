@@ -18,10 +18,43 @@ _CITATION_ATTACH = re.compile(r"([.!?。])\s+(\[[A-Za-z0-9_-]{6,40}\])")
 _SENTENCE = re.compile(r"(?<=[.!?。])\s+|\n+")
 _STOPWORDS = frozenset(
     {
-        "el", "la", "los", "las", "de", "del", "por", "que", "es", "un", "una",
-        "unos", "unas", "y", "o", "en", "al", "se", "su", "sus", "a", "lo",
-        "the", "is", "of", "to", "and", "for", "with", "what", "how", "when",
-        "who", "cual", "cuál", "cuanto", "cuánto",
+        "el",
+        "la",
+        "los",
+        "las",
+        "de",
+        "del",
+        "por",
+        "que",
+        "es",
+        "un",
+        "una",
+        "unos",
+        "unas",
+        "y",
+        "o",
+        "en",
+        "al",
+        "se",
+        "su",
+        "sus",
+        "a",
+        "lo",
+        "the",
+        "is",
+        "of",
+        "to",
+        "and",
+        "for",
+        "with",
+        "what",
+        "how",
+        "when",
+        "who",
+        "cual",
+        "cuál",
+        "cuanto",
+        "cuánto",
     }
 )
 _NEGATIONS = frozenset(
@@ -102,9 +135,9 @@ class GroundedGenerator:
             second_tokens = set(tokenize(second.excerpt))
             union = first_tokens | second_tokens
             similarity = len(first_tokens & second_tokens) / len(union) if union else 0.0
-            both_on_topic = min(
-                coverage(query, [first.excerpt]), coverage(query, [second.excerpt])
-            ) >= 0.8
+            both_on_topic = (
+                min(coverage(query, [first.excerpt]), coverage(query, [second.excerpt])) >= 0.8
+            )
             if (
                 close
                 and similarity >= 0.3

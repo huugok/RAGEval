@@ -12,7 +12,6 @@ RAGEval / Ival uses two complementary configuration layers:
 | Variable | Default | Description |
 | --- | --- | --- |
 | `RAGEVAL_HOME` | `./.rageval` | Root directory for projects, registered systems, datasets, global model profiles, retrieval cache, and experiment runs/artifacts. |
-| `RAGEVAL_TEST_DATABASE_URL` | *(unset)* | Optional PostgreSQL DSN used only by `tests/test_postgres.py`. |
 
 ### Workspace Directory Layout (`$RAGEVAL_HOME`)
 
@@ -46,7 +45,7 @@ All `RAG_*` variables map to `rageval.config.Settings` (`src/rageval/config.py`)
 
 | Variable | Default | Constraints | Description |
 | --- | --- | --- | --- |
-| `RAG_ENV` | `local` | string | Environment label included in logs and `/health`. |
+| `RAG_ENV` | `local` | string | Environment label included in structured logs. |
 | `RAG_LOG_LEVEL` | `INFO` | string | Python/structlog log level. |
 | `RAG_LOG_JSON` | `true` | bool | Emit JSON logs (`true`) or console-formatted logs (`false`). |
 
@@ -54,10 +53,9 @@ All `RAG_*` variables map to `rageval.config.Settings` (`src/rageval/config.py`)
 
 | Variable | Default | Constraints | Description |
 | --- | --- | --- | --- |
-| `RAG_STORAGE_BACKEND` | `json` | `memory \| json \| postgres` | Index persistence backend. |
+| `RAG_STORAGE_BACKEND` | `json` | `memory \| json` | Index persistence backend. |
 | `RAG_INDEX_DIR` | `./data/index` | path | Directory for JSON index snapshots. |
 | `RAG_INDEX_NAME` | `default` | string | Snapshot filename stem (`<dir>/<name>.json`). |
-| `RAG_DATABASE_URL` | `""` | required if `postgres` | PostgreSQL + pgvector DSN. |
 
 ### Chunking
 

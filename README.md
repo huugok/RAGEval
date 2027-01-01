@@ -225,6 +225,7 @@ tests/             Offline automated test suite
 - [Evaluation methodology](docs/EVALUATION_METHODOLOGY.md)
 - [Agent interface](docs/AGENT_INTERFACE.md)
 - [Architecture](docs/ARCHITECTURE.md)
+- [Roadmap](docs/ROADMAP.md)
 - [Agent skill](skills/rageval/SKILL.md)
 - [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 

@@ -180,8 +180,12 @@ All CLI operations are also exposed as typed Python functions:
 from rageval import GoldenDataset, compare_reports, evaluate_run, load_run_entries
 
 dataset = GoldenDataset.load("datasets/golden/golden.jsonl")
-baseline = evaluate_run(dataset, load_run_entries("examples/quickstart/baseline_run.jsonl"), ks=(1, 2, 3))
-candidate = evaluate_run(dataset, load_run_entries("examples/quickstart/candidate_run.jsonl"), ks=(1, 2, 3))
+baseline = evaluate_run(
+    dataset, load_run_entries("examples/quickstart/baseline_run.jsonl"), ks=(1, 2, 3)
+)
+candidate = evaluate_run(
+    dataset, load_run_entries("examples/quickstart/candidate_run.jsonl"), ks=(1, 2, 3)
+)
 diff = compare_reports(baseline, candidate, min_effect=0.02)
 
 print(diff.overall_verdict, diff.summary)

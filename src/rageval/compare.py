@@ -60,6 +60,16 @@ def _compare_series(
     )
 
 
+def _k_extractor(
+    getter: Callable[[CaseStageResult], dict[str, float]],
+    key: str,
+) -> Callable[[CaseStageResult], float]:
+    def extract(stage: CaseStageResult) -> float:
+        return getter(stage)[key]
+
+    return extract
+
+
 def _stage_comparisons(
     paired: list[tuple[CaseStageResult, CaseStageResult]],
     ks: list[int],
@@ -76,14 +86,11 @@ def _stage_comparisons(
         kk = str(k)
         specs.extend(
             [
-                (f"recall_at_{k}", lambda s, key=kk: s.recall_at_k[key]),  # type: ignore[misc]
-                (f"hit_rate_at_{k}", lambda s, key=kk: s.hit_rate_at_k[key]),  # type: ignore[misc]
-                (
-                    f"full_coverage_at_{k}",
-                    lambda s, key=kk: s.full_coverage_at_k[key],  # type: ignore[misc]
-                ),
-                (f"ndcg_at_{k}", lambda s, key=kk: s.ndcg_at_k[key]),  # type: ignore[misc]
-                (f"precision_at_{k}", lambda s, key=kk: s.precision_at_k[key]),  # type: ignore[misc]
+                (f"recall_at_{k}", _k_extractor(lambda s: s.recall_at_k, kk)),
+                (f"hit_rate_at_{k}", _k_extractor(lambda s: s.hit_rate_at_k, kk)),
+                (f"full_coverage_at_{k}", _k_extractor(lambda s: s.full_coverage_at_k, kk)),
+                (f"ndcg_at_{k}", _k_extractor(lambda s: s.ndcg_at_k, kk)),
+                (f"precision_at_{k}", _k_extractor(lambda s: s.precision_at_k, kk)),
             ]
         )
 

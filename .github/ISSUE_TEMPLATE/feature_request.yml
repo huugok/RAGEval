@@ -1,5 +1,5 @@
 name: Feature Request
-description: Propose an improvement or new capability for RAGEval / Ival
+description: Propose an improvement or new capability for RAGEval
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
@@ -7,14 +7,14 @@ body:
     id: problem
     attributes:
       label: Problem or use case
-      description: What evaluation or RAG workflow problem does this solve?
+      description: What RAG evaluation or coding-agent workflow problem does this solve?
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
       label: Proposed solution
-      description: Describe the desired CLI, HTTP API, or Python behavior.
+      description: Describe the desired CLI command, JSONL schema, or Python API behavior.
     validations:
       required: true
   - type: textarea

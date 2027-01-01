@@ -1,20 +1,20 @@
-# RAGEval / Ival — Agent Instructions
+# RAGEval — Agent Instructions
 
-Machine-first RAG evaluation platform. All `ival` commands emit JSON to stdout and errors to stderr.
+Lightweight, zero-API-key RAG evaluation toolkit designed for coding agents.
+All `rageval` commands emit JSON to `stdout` (except `answers prepare --format md` without `--output`) and structured JSON errors to `stderr`.
 
-## Quick Workflow
-1. `ival manifest` — discover capabilities, workflow commands, and exit codes.
-2. `ival projects init <id> --corpus <dir> --language es` — create an isolated project workspace.
-3. `ival datasets synthesize <id> --n 150 --generator-json '<ModelSpec>' --max-cost-usd 3` — generate candidate cases.
-4. `ival datasets validate <id>` and `ival datasets review <id>` — verify spans and record human/agent review decisions (`gold_spans`, `reference_answer`, `required_facts`).
-5. `ival datasets freeze <id> --split 60/40 --seed 7` — lock immutable `dev`/`test` splits.
-6. `ival models register --from-file models.yaml` (or `--id ... --role ... --preset ...`) — register reusable model profiles for `embedding`, `reranker`, `llm`, and `judge`.
-7. `ival sweep --matrix candidates.yaml --project <id> --split dev --dry-run` then `--max-cost-usd <budget> --run-judge` — evaluate embeddings/dimensions, rerankers, and LLMs/effort on quality, cost, and latency (supports profile aliases and lightweight overrides).
-8. `ival compare <baseline_id> <candidate_id>` — paired bootstrap comparison with wins/losses/ties.
+## Core Workflow
+1. `rageval manifest` — discover capabilities, workflow, JSON schemas (`GoldenCase`, `RunEntry`, `AnswerReview`), and exit codes (`0` ok, `2` validation, `3` runtime, `4` not found).
+2. `rageval corpus inspect <corpus_dir>` — inspect docs, hashes, and passages to draft a golden dataset (`golden.jsonl`) with questions and verbatim documentation excerpts (`gold_spans`).
+3. `rageval dataset validate <golden.jsonl> --corpus <corpus_dir> --resolve-offsets --output <resolved.jsonl> --strict` — verify excerpts exist in the corpus, resolve exact character offsets, check anti-copying/duplicates, and report document coverage.
+4. `rageval dataset freeze <resolved.jsonl> --corpus <corpus_dir> --output <dir> [--split 60/40 --seed 7]` — write an immutable frozen dataset + SHA-256 manifest.
+5. Run the user's RAG pipeline (any language/stack) to emit `results.jsonl` (`case_id`, `retrieved`, optional `reranked`, optional `answer`, optional latencies).
+6. `rageval evaluate --dataset <golden.jsonl> --run <results.jsonl> --k 1,3,5,10 --output <report.json> [--md <report.md>]` — compute chunking-independent retrieval & reranking metrics, pre/post-rerank deltas, and diagnostics.
+7. `rageval compare <baseline_report.json> <candidate_report.json> --min-effect 0.02` — paired bootstrap A/B comparison with 95% CIs and wins/losses/ties.
+8. `rageval answers prepare --dataset <golden.jsonl> --run <results.jsonl> --format md` — review the generated answers directly using your own coding model, then optionally merge scores with `rageval answers import --report <report.json> --reviews <reviews.jsonl> --output <report.json>`.
 
 ## Rules
-- Never store raw API keys in configs or commands; always use `api_key_env` referencing environment variables.
-- Never modify a frozen dataset (`datasets/v1/`); create a new project/version if cases must change.
-- Use `comparison_mode: fixed_retrieval` (with `retrieval_system_id`) to isolate LLM generation quality from retrieval variance.
-- Calibrate LLM judges against 30 human-labeled cases (`ival judge calibrate`) before trusting judge-weighted scores.
-- Run `uv run --offline pytest -q`, `uv run --offline ruff check src tests`, and `uv run --offline mypy src` after code changes.
+- Never call external LLM APIs from inside RAGEval; the developer's coding model creates the golden dataset and evaluates answer writing.
+- Never modify a frozen dataset directory; create a new version directory instead.
+- See [skills/rageval/SKILL.md](skills/rageval/SKILL.md) for the complete procedural workflow.
+- Run `uv run --offline pytest -q`, `uv run --offline ruff check src tests`, `uv run --offline ruff format --check src tests`, and `uv run --offline mypy src` after code changes.

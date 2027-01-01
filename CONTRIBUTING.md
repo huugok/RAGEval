@@ -1,8 +1,8 @@
-# Contributing to RAGEval / Ival
+# Contributing to RAGEval
 
-Thank you for your interest in contributing to RAGEval! We keep the contribution process lightweight and focused on correctness, reproducibility, and clean tests.
+Thank you for your interest in contributing to RAGEval. We keep the codebase small, deterministic, and focused on offline RAG evaluation for coding agents.
 
-## Development Setup
+## Development setup
 
 1. Fork the repository and clone your fork:
 
@@ -11,27 +11,29 @@ Thank you for your interest in contributing to RAGEval! We keep the contribution
    cd RAGEval
    ```
 
-2. Install Python 3.12+ and [uv](https://docs.astral.sh/uv/), then sync all dependencies (including `dev`):
+2. Install Python 3.12+ and [uv](https://docs.astral.sh/uv/), then sync dependencies:
 
    ```bash
    uv sync --all-groups
    ```
 
-3. Verify your local environment passes all checks:
+3. Run the full verification suite:
 
    ```bash
    uv run pytest -q
    uv run ruff check src tests
+   uv run ruff format --check src tests
    uv run mypy src
+   bash examples/quickstart/run_quickstart.sh
    ```
 
-## Coding Conventions
+## Design and coding conventions
 
-- **Python 3.12+**, strict type annotations (`mypy --strict` with `pydantic.mypy`).
-- **Formatting & linting:** `ruff` with line length 100 (`E`, `F`, `I`, `UP`, `B`, `SIM`, `RUF`).
-- **Deterministic & offline-first tests:** All unit/integration tests in `tests/` must run without paid API keys or live network calls. Mock external HTTP endpoints with `httpx.MockTransport` or FastAPI `TestClient`.
-- **No secrets in code or fixtures:** Always reference credentials via `api_key_env` environment variable names.
-- **Preserve machine-first JSON output:** `ival` commands (except `ival tui`) must emit valid JSON to `stdout` and errors to `stderr`.
+- **Python 3.12+**, strict typing (`mypy --strict` with `pydantic.mypy`).
+- **Formatting and linting:** `ruff` with line length 100 (`E`, `F`, `I`, `UP`, `B`, `SIM`, `RUF`).
+- **Zero external LLM calls and minimal dependencies:** RAGEval depends only on `pydantic` at runtime and does not make network calls or wrap external LLM providers.
+- **Offline, deterministic tests:** All tests in `tests/` must run offline without API keys or external services.
+- **Machine-first JSON CLI:** `rageval` commands emit valid JSON to `stdout` (except `answers prepare --format md` without `--output`) and structured JSON errors to `stderr` with exit codes `0`, `2`, `3`, or `4`.
 
 ## Workflow
 
@@ -41,20 +43,13 @@ Thank you for your interest in contributing to RAGEval! We keep the contribution
    git checkout -b feat/short-description
    ```
 
-2. Make your changes and add/update tests in `tests/`.
-3. Run the full quality suite:
+2. Make your changes and add or update tests in `tests/`.
+3. Run the verification suite above.
+4. Use conventional commit messages (for example `feat: ...`, `fix: ...`, `docs: ...`).
+5. Open a Pull Request describing the motivation, changes, and verification results.
 
-   ```bash
-   uv run pytest -q
-   uv run ruff check src tests
-   uv run mypy src
-   ```
+## Pull request expectations
 
-4. Use clear, conventional commit messages (e.g., `feat(platform): ...`, `fix(retrieval): ...`, `docs: ...`).
-5. Open a Pull Request describing the motivation, changes, and verification steps.
-
-## Pull Request Expectations
-
-- All CI checks (`lint`, `test` on Python 3.12 & 3.13, and `build-and-smoke`) must pass.
-- Update relevant documentation in `docs/` or `README.md` if you change CLI flags, API schemas, or configuration variables.
+- All CI checks (`lint`, `test` on Python 3.12 and 3.13, and `build-and-smoke`) must pass.
+- Update relevant documentation in `docs/`, `README.md`, or `skills/rageval/SKILL.md` when CLI flags, JSONL schemas, or metrics change.
 - Keep PRs focused; avoid mixing unrelated refactors with feature or bugfix changes.

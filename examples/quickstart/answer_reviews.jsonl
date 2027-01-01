@@ -1,0 +1,10 @@
+{"case_id":"q01","correctness":2,"faithfulness":2,"completeness":2,"verdict":"pass","rationale":"Accurately reports 1000 EUR water-damage coverage grounded in top chunk."}
+{"case_id":"q02","correctness":2,"faithfulness":2,"completeness":2,"verdict":"pass","rationale":"Lists both exclusions (negligence, normal wear) and the 60000 EUR annual limit."}
+{"case_id":"q03","correctness":2,"faithfulness":2,"completeness":2,"verdict":"pass","rationale":"Correctly cites /v1/search and 60-minute Bearer token TTL."}
+{"case_id":"q04","correctness":2,"faithfulness":2,"completeness":2,"verdict":"pass","rationale":"Covers both 7-year document retention and 90-day log deletion with anonymization."}
+{"case_id":"q05","correctness":2,"faithfulness":2,"completeness":2,"verdict":"pass","rationale":"Correctly states 25 EUR/day meal limit and receipt requirement."}
+{"case_id":"q06","correctness":2,"faithfulness":2,"completeness":2,"verdict":"pass","rationale":"Correctly states manager pre-approval and 10-day reimbursement."}
+{"case_id":"q07","correctness":2,"faithfulness":2,"completeness":2,"verdict":"pass","rationale":"Correctly states 1-hour notification and security team investigation + report."}
+{"case_id":"q08","correctness":2,"faithfulness":2,"completeness":2,"verdict":"pass","rationale":"Correctly states 3-month probation and first-week security/privacy training."}
+{"case_id":"q09","correctness":2,"faithfulness":2,"completeness":2,"verdict":"pass","rationale":"Cleanly abstains on unanswerable vacation policy question."}
+{"case_id":"q10","correctness":2,"faithfulness":2,"completeness":2,"verdict":"pass","rationale":"Cleanly abstains on unanswerable international remote-work question."}

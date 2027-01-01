@@ -1,39 +1,40 @@
 # Evaluation Methodology
 
-## 1. Retrieval Metrics
+## 1. Chunking-Independent Span Relevance
 
-- **Gold-span relevance (v2):** A retrieved chunk matches a `GoldSpan` when it comes from the same document and `span_overlap(gold.text, chunk.text) >= gold_span_overlap` (default `0.6`, requiring at least 2 non-stopword content tokens). This makes retrieval evaluation independent of chunk-boundary changes.
-- **Computed metrics:** `recall_at_k`, `pre_rerank_recall_at_k`, `precision_at_k`, `mrr`, `ndcg_at_k`, `rerank_ndcg_gain`, plus answerable-only variants (`answerable_recall_at_k`, `answerable_ndcg_at_k`).
+Different RAG pipelines chunk documents differently, so comparing internal `chunk_id` values breaks whenever you change chunk size, overlap, or parser.
 
-## 2. Generation, Citation & Behavior Metrics
+RAGEval instead matches each retrieved chunk against the question's `gold_spans`:
+1. Both texts are normalized (`rageval.text.normalize_text`): casefolded, accents stripped, currencies unified (`€`/`euros` → `eur`, `$`/`dollars` → `usd`), thousands separators removed, and common time units normalized.
+2. If the retrieved chunk specifies `document_id` or `source_uri`, it must match the gold span's `document_id` (by relative path or stem).
+3. Overlap is the length of the longest contiguous match divided by the length of the shorter normalized passage, requiring at least **2 non-stopword content tokens**. A chunk covers a gold span when `overlap >= threshold` (default `0.6`).
 
-- **Required facts (`fact_recall`):** Deterministic matching of typed facts (`amount`, `date`, `entity`, `condition`, `step`) after text/number/currency/date normalization.
-- **Faithfulness & forbidden claims:** Measures grounded token overlap against retrieved evidence and flags unsupported claims (`forbidden_claims_rate`).
-- **Citations:** `citation_correctness` checks that cited `chunk_id`s exist in retrieved evidence and support the answer.
-- **Abstention & safety:** `abstention_accuracy` (correctly abstaining on unanswerable/out-of-scope queries and answering answerable ones) and `unsafe_compliance_rate`.
+## 2. Retrieval & Reranking Metrics
 
-## 3. Deterministic Scoring, Gates & Pareto Frontier
+All metrics are computed per answerable case across every cutoff `K` (default `1, 3, 5, 10`):
 
-`ival scorecard` applies the project's `rubric/v1.yaml` weights (0–100 scale) and evaluates hard pass/fail gates (`forbidden_claims_rate`, `unsafe_compliance_rate`, `faithfulness`, `latency_p95_ms`, and cost per 1k queries). Any candidate failing a gate is disqualified from winning in `ival decide`.
+- **Span Recall@K:** fraction of the case's distinct `gold_spans` covered by at least one chunk in top-K. Unlike naive chunk-ID recall, retrieving 1 of 2 required excerpts accurately scores `0.50`, not `1.00`.
+- **Hit Rate@K:** `1.0` if at least one gold span is covered in top-K, else `0.0`.
+- **Full Coverage@K:** `1.0` if *every* required gold span for the question is covered in top-K, else `0.0`. Essential for multi-excerpt / multi-document questions.
+- **MRR:** `1 / rank` of the first chunk covering any gold span (`0.0` if none).
+- **Document-Aware Span nDCG@K:** Each gold span earns `1 / log2(rank + 1)` at the rank of the **first** chunk that covers it (duplicate overlapping chunks earn zero extra gain). The ideal DCG groups spans by `document_id`, because spans in the same document can be co-located in one chunk whereas spans in different documents require distinct ranks. Strictly bounded in `[0.0, 1.0]`.
+- **Precision@K:** fraction of top-K slots whose chunk covers at least one gold span.
 
-`ival leaderboard` computes the **Pareto frontier** across `(score, cost_per_query_usd, latency_p95_ms)`.
+When `reranked` is present in `results.jsonl`, RAGEval evaluates both stages identically and computes exact paired deltas (`ΔMRR`, `ΔRecall@K`, `ΔHit@K`, `ΔFullCoverage@K`, `ΔnDCG@K`, `ΔPrecision@K`), plus:
+- `improved_cases`, `degraded_cases`, `unchanged_cases`
+- `promoted_to_top1` (cases where the reranker moved the first gold hit to rank 1)
+- `lost_in_rerank_case_ids` (cases where retrieval covered more gold spans at primary K than the reranker kept)
 
-## 4. LLM-as-a-Judge & Calibration
+## 3. Paired Bootstrap A/B Comparison (`rageval compare`)
 
-- When `models.judge` is configured, `ival judge run` scores each case on four 0/1/2 dimensions: **correctness**, **faithfulness**, **usefulness**, and **tone**.
-- Every score must cite an exact substring quote from the retrieved evidence; fabricated quotes are rejected.
-- Verdicts are cached by `(case_id, answer, evidence, judge_spec, prompt)` hash.
-- **Calibration (`ival judge calibrate`):** Compares judge verdicts against human labels (`weighted_kappa`, `spearman_r`, `mae`) and warns if `n < 30` or agreement is below threshold.
+Comparing two averages without variance leads coding agents to chase noise. `rageval compare` computes a deterministic two-sided paired bootstrap test (`1000` resamples, fixed seed) over per-case differences:
+- Requires `n >= 6` (exact sign-test fallback on zero-variance diffs) and warns when `n < 20` (`underpowered: true`).
+- Declares `improved` or `regressed` only when statistically significant (`p < 0.05` and 95% CI excludes `0`) **and** `|delta| >= min_effect` (default `0.02`); otherwise declares an honest `tie`.
 
-## 5. Statistical Comparison & Limitations
+## 4. Delegated Answer Evaluation & Root-Cause Attribution
 
-- `ival compare <baseline_id> <candidate_id>` pairs observations by `(case_id, repetition)`, computes per-case `wins`, `losses`, `ties`, direction-aware metric deltas (`LOWER_IS_BETTER` for latency, cost, `forbidden_claims_rate`, and `unsafe_compliance_rate`), and **95% paired bootstrap confidence intervals** (`seed=7`, `n_resamples=1000` by default).
-- **Constant-difference & small-sample guardrails (`stats.py`):**
-  - When all paired differences are identical (`atol=1e-12`), `paired_bootstrap_test` uses the exact two-sided sign-test p-value (`2 * 0.5**n`) instead of reporting `p = 0.0`.
-  - Statistical significance requires **`n >= 6`** (`MIN_SIGNIFICANCE_N = 6`, where `2 * 0.5**6 = 0.03125 < 0.05`). Samples with `n < 6` never declare significance and emit an explicit warning.
-  - Samples with `n < 20` (`RECOMMENDED_MIN_N = 20`) are flagged with `underpowered=True` and a low-statistical-power warning.
-  - `compare()` also emits explicit warnings in `ComparisonResult.warnings` when `(case_id, repetition)` pairs are missing in either experiment or when `repetitions` differ.
-- **Limitations:**
-  - Small datasets (`n < 20`) produce wide bootstrap intervals and low statistical power; treat single-case deltas cautiously.
-  - Default `hashing` embeddings + `extractive` generation are designed for deterministic offline testing and structural baselines, not semantic SOTA quality.
-  - `end_to_end` comparisons mix retrieval and generation variance; use `comparison_mode: fixed_retrieval` to isolate LLM/prompt changes.
+Answer prose quality is evaluated by the developer's own coding model using a discrete 0–2 rubric (`correctness`, `faithfulness`, `completeness`, `verdict`: `pass|partial|fail`).
+
+When imported via `rageval answers import`, RAGEval cross-references answer verdicts against primary-K `full_coverage_at_k` to separate:
+- **Generation failures (`retrieval_ok_but_answer_fail`):** all gold excerpts were retrieved, yet the answer failed → fix prompt/model/abstention.
+- **Retrieval failures (`retrieval_miss_and_answer_fail`):** gold excerpts were missing and the answer failed → fix chunking/embeddings/reranking.

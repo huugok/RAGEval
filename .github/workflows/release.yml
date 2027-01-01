@@ -21,9 +21,12 @@ jobs:
           enable-cache: true
       - name: Set up Python 3.12
         run: uv python install 3.12
-      - name: Install dependencies and verify tests
+      - name: Install dependencies and verify checks
         run: |
           uv sync --all-groups --frozen
+          uv run ruff check src tests
+          uv run ruff format --check src tests
+          uv run mypy src
           uv run pytest -q
       - name: Build sdist and wheel
         run: uv build
@@ -33,9 +36,8 @@ jobs:
           cd /tmp
           uv venv release-smoke --python 3.12
           uv pip install --python release-smoke/bin/python "$WHEEL_PATH"
-          release-smoke/bin/ival --help >/dev/null
-          release-smoke/bin/ival manifest >/dev/null
           release-smoke/bin/rageval --help >/dev/null
+          release-smoke/bin/rageval manifest >/dev/null
           rm -rf /tmp/release-smoke
       - name: Create draft GitHub Release
         uses: softprops/action-gh-release@v2

@@ -1,12 +1,12 @@
 [project]
 name = "rageval"
-version = "0.1.0"
-description = "Agent-native RAG evaluation and benchmarking platform with a modular reference RAG core"
+version = "0.2.0"
+description = "Lightweight, zero-API-key RAG evaluation toolkit for coding agents"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [{ name = "Hugo Catalan Pastor" }]
-keywords = ["rag", "evaluation", "benchmark", "llm", "agents", "retrieval", "ival"]
+keywords = ["rag", "evaluation", "benchmark", "retrieval", "reranking", "agents"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -17,12 +17,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [
-    "numpy>=1.26",
     "pydantic>=2.7",
-    "pydantic-settings>=2.3",
-    "structlog>=24.2",
-    "httpx>=0.27",
-    "pyyaml>=6.0",
 ]
 
 [project.urls]
@@ -32,26 +27,20 @@ Issues = "https://github.com/huugok/RAGEval/issues"
 Changelog = "https://github.com/huugok/RAGEval/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-embeddings = ["sentence-transformers>=3.0"]
 dev = [
     "pytest>=8.2",
-    "pytest-asyncio>=0.23",
     "ruff>=0.5",
     "mypy>=1.10",
-    "types-PyYAML>=6.0",
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=8.2",
-    "pytest-asyncio>=0.23",
     "ruff>=0.5",
     "mypy>=1.10",
-    "types-PyYAML>=6.0",
 ]
 
 [project.scripts]
-ival = "rageval.ival_cli:main"
 rageval = "rageval.cli:main"
 
 [build-system]
@@ -63,8 +52,6 @@ packages = ["src/rageval"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-asyncio_mode = "auto"
-asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra --strict-markers"
 
 [tool.ruff]

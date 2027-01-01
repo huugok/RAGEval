@@ -1,57 +1,51 @@
 # Getting Started
 
-## Prerequisites
+## Requirements
 
-- **Python 3.12+** (tested on 3.12 and 3.13)
-- **[uv](https://docs.astral.sh/uv/)** for dependency and environment management
+- Python **3.12+**
+- [uv](https://docs.astral.sh/uv/) (or any standard Python virtual environment)
 
-## Installation
+RAGEval has a single runtime dependency (`pydantic`) and needs **zero API keys**.
 
-### From a Git clone (recommended for contributors)
+## Install
 
 ```bash
 git clone https://github.com/huugok/RAGEval.git
 cd RAGEval
-
 uv sync --all-groups
-uv run ival --help
-uv run rageval --help
 ```
 
-### Optional extras
-
-- **Local HuggingFace / SentenceTransformers embeddings and cross-encoder rerankers:**
-
-  ```bash
-  uv sync --extra embeddings
-  ```
-
-- **Install as a package from a local wheel or git URL:**
-
-  ```bash
-  pip install .
-  # or with uv:
-  uv tool install .
-  ```
-
-## First Evaluation (Zero API Keys)
-
-Run the self-contained offline quickstart:
+Verify the CLI:
 
 ```bash
-bash examples/local_quickstart/run_quickstart.sh
+uv run rageval --version
+uv run rageval manifest
 ```
 
-To persist the workspace under `./.rageval-demo` and inspect the outputs:
+## Run the Offline Quickstart
 
 ```bash
-RAGEVAL_HOME=./.rageval-demo bash examples/local_quickstart/run_quickstart.sh
-RAGEVAL_HOME=./.rageval-demo uv run ival experiments list
-RAGEVAL_HOME=./.rageval-demo uv run ival tui --view overview --project demo --print
+bash examples/quickstart/run_quickstart.sh
 ```
 
-## Troubleshooting
+## Use with Your Own RAG Project
 
-- **`interactive TUI requires the curses module`:** On Windows or minimal Python builds without `curses`, pass `--print` to `ival tui` (or pipe stdout, which automatically selects `--print` mode).
-- **`environment variable 'OPENAI_API_KEY' is not set`:** External model profiles validate `api_key_env` early. Export the referenced environment variable, or pass `--allow-missing-env` to `ival models register` when pre-registering profiles.
-- **`unanswerable case matches corpus terms` during `ival datasets validate`:** Template-synthesized unanswerable cases are checked against corpus vocabulary; rejected cases are automatically excluded before `ival datasets freeze`.
+1. Point your coding agent at `skills/rageval/SKILL.md` (or run `rageval manifest`).
+2. Inspect your docs: `rageval corpus inspect /path/to/your/docs`.
+3. Have your coding agent write `golden.jsonl` (questions + verbatim `gold_spans` from the docs).
+4. Validate and freeze:
+   ```bash
+   rageval dataset validate golden.jsonl --corpus /path/to/your/docs --resolve-offsets --output golden.resolved.jsonl --strict
+   rageval dataset freeze golden.resolved.jsonl --corpus /path/to/your/docs --output datasets/v1
+   ```
+5. Dump your RAG's retrieval/reranking/answer outputs into `runs/baseline.jsonl` (one `RunEntry` per line).
+6. Evaluate retrieval & reranking:
+   ```bash
+   rageval evaluate --dataset datasets/v1/golden.jsonl --run runs/baseline.jsonl --output reports/baseline.json --md reports/baseline.md
+   ```
+7. Review generated answers with your coding model:
+   ```bash
+   rageval answers prepare --dataset datasets/v1/golden.jsonl --run runs/baseline.jsonl --format md --output reports/review.md
+   # Score answers into reports/reviews.jsonl, then merge:
+   rageval answers import --report reports/baseline.json --reviews reports/reviews.jsonl --output reports/baseline.json --md reports/baseline.md
+   ```

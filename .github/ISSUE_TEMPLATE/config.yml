@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://github.com/huugok/RAGEval/tree/main/docs
+    about: Read the CLI reference, methodology, and agent integration guides
+  - name: Security Vulnerability
+    url: https://github.com/huugok/RAGEval/security/advisories/new
+    about: Report a security issue privately instead of opening a public issue

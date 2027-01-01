@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report a bug or unexpected behavior in RAGEval / Ival
+description: Report a bug or unexpected behavior in RAGEval
 title: "[Bug]: "
 labels: ["bug"]
 body:
@@ -17,9 +17,9 @@ body:
     id: repro
     attributes:
       label: Steps to reproduce
-      description: Commands, config, or minimal code snippet.
+      description: Commands, minimal JSONL snippet, or Python call.
       placeholder: |
-        uv run ival ...
+        uv run rageval evaluate --dataset golden.jsonl --run results.jsonl
     validations:
       required: true
   - type: textarea
